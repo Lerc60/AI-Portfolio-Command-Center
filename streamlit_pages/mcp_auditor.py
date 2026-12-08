@@ -6,6 +6,8 @@
 * Dependencies: declared dependencies of the selected repository.
 * Architecture: modules, layers, entry points and module relationships, plus
   the Markdown inventory report.
+* Repository Health: connectivity, layer violations, circular dependencies
+  and orphaned modules computed from the stored inventory.
 * MCP Servers: server registration and health checks.
 
 The selected repository is shared between tabs through
@@ -35,8 +37,8 @@ LAST_SCAN = "repository_scan_result"
 def render(store: SQLiteStore, settings: Settings) -> None:
     """Render the MCP Auditor page with its tabs."""
     st.title("🛡️ MCP Auditor")
-    tab_scanner, tab_dependencies, tab_architecture, tab_servers = st.tabs(
-        ["Repository Scanner", "Dependencies", "Architecture", "MCP Servers"]
+    tab_scanner, tab_dependencies, tab_architecture, tab_health, tab_servers = st.tabs(
+        ["Repository Scanner", "Dependencies", "Architecture", "Repository Health", "MCP Servers"]
     )
     with tab_scanner:
         render_repository_scanner(store, settings)
@@ -44,6 +46,8 @@ def render(store: SQLiteStore, settings: Settings) -> None:
         render_dependencies(store, settings)
     with tab_architecture:
         render_architecture(store, settings)
+    with tab_health:
+        render_repository_health(store, settings)
     with tab_servers:
         render_mcp_servers(store, settings)
 
@@ -321,6 +325,103 @@ def render_architecture(store: SQLiteStore, settings: Settings) -> None:
                 file_name=path.name,
                 mime="text/markdown",
             )
+
+
+# --------------------------------------------------------------------------- repository health
+
+
+def render_repository_health(store: SQLiteStore, settings: Settings) -> None:
+    """Show architecture intelligence findings for the selected repository's stored inventory."""
+    repository_id = st.session_state.get(ACTIVE_REPOSITORY)
+    if repository_id is None:
+        st.info("Scan or select a repository in the Repository Scanner tab to see its health.")
+        return
+    try:
+        health = RepositoryService(store).get_repository_health(repository_id)
+    except sqlite3.Error:
+        st.error("Could not load the architecture inventory. See the application logs.")
+        return
+    if health.module_count == 0:
+        st.info("No architecture inventory for this repository yet. Use Rescan in the Repository Scanner tab.")
+        return
+
+    modules, imports, violations, cycles, orphans = st.columns(5)
+    modules.metric("Modules", f"{health.module_count:,}")
+    imports.metric("Internal Imports", f"{health.import_count:,}")
+    violations.metric("Layer Violations", f"{len(health.layer_violations):,}")
+    cycles.metric("Cycles", f"{len(health.circular_dependencies):,}", help="Circular dependencies: groups of modules that import each other")
+    orphans.metric("Orphans", f"{len(health.orphaned_modules):,}", help="Code modules with no internal import in either direction")
+
+    for check in health.checks:
+        (st.success if check.status == "pass" else st.warning)(f"**{check.name}:** {check.detail}")
+
+    st.subheader("Top connected modules")
+    if health.top_connected:
+        connected = pd.DataFrame(
+            [(c.module_name, c.layer_name, c.imported_by, c.imports, c.total) for c in health.top_connected],
+            columns=["Module", "Layer", "Imported By", "Imports", "Total"],
+        )
+        chart = px.bar(
+            connected.iloc[::-1],  # largest at the top of a horizontal bar chart
+            y="Module",
+            x=["Imported By", "Imports"],
+            orientation="h",
+            labels={"value": "Internal import edges", "variable": "Direction"},
+            title="Fan-in and fan-out of the most connected modules",
+        )
+        st.plotly_chart(chart)
+        st.dataframe(connected, hide_index=True)
+    else:
+        st.caption("No internal imports were found.")
+
+    st.subheader("Most imported modules")
+    if health.most_imported:
+        st.dataframe(
+            pd.DataFrame(
+                [(c.module_name, c.layer_name, c.imported_by) for c in health.most_imported],
+                columns=["Module", "Layer", "Imported By"],
+            ),
+            hide_index=True,
+        )
+    else:
+        st.caption("No module is imported by another module.")
+
+    st.subheader("Layer violations")
+    if health.layer_violations:
+        st.dataframe(
+            pd.DataFrame(
+                [(v.source_module, v.source_layer, v.target_module, v.target_layer, v.rule)
+                 for v in health.layer_violations],
+                columns=["Source", "Source Layer", "Target", "Target Layer", "Rule"],
+            ),
+            hide_index=True,
+        )
+    else:
+        st.caption("No layer violations.")
+
+    st.subheader("Circular dependencies")
+    if health.circular_dependencies:
+        st.dataframe(
+            pd.DataFrame(
+                [(c.size, ", ".join(c.modules)) for c in health.circular_dependencies],
+                columns=["Modules in Cycle", "Members"],
+            ),
+            hide_index=True,
+        )
+    else:
+        st.caption("No circular dependencies.")
+
+    st.subheader("Orphaned modules")
+    if health.orphaned_modules:
+        st.dataframe(
+            pd.DataFrame(
+                [(o.module_name, o.module_path, o.language, o.layer_name) for o in health.orphaned_modules],
+                columns=["Module", "Path", "Language", "Layer"],
+            ),
+            hide_index=True,
+        )
+    else:
+        st.caption("No orphaned modules.")
 
 
 # --------------------------------------------------------------------------- MCP servers

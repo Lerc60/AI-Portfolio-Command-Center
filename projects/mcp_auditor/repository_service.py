@@ -16,10 +16,11 @@ from pydantic import BaseModel, Field
 
 from core_kit.logger import get_logger
 from core_kit.sqlite_store import SQLiteStore
+from projects.mcp_auditor.architecture_intelligence import ArchitectureIntelligence
 from projects.mcp_auditor.architecture_inventory import ArchitectureInventory
 from projects.mcp_auditor.architecture_models import (
     ArchitectureInventoryResult, ArchitectureModule, ArchitectureSummary, EntryPoint,
-    ModuleRelationship, TechnologyLayer,
+    ModuleRelationship, RepositoryHealth, TechnologyLayer,
 )
 from projects.mcp_auditor.dependency_analyzer import DependencyAnalyzer
 from projects.mcp_auditor.repository_scanner import RepositoryFile, discover_files
@@ -158,6 +159,10 @@ class RepositoryService:
     def write_architecture_report(self, repository_id: int, output_dir: Path | None = None) -> Path:
         """Write ``architecture_inventory.md`` (default: ``outputs/reports``) and return its path."""
         return ArchitectureInventory(self.store).write_report(repository_id, output_dir)
+
+    def get_repository_health(self, repository_id: int, limit: int = 10) -> RepositoryHealth:
+        """Connectivity, layer violations, cycles and orphans computed from the stored inventory."""
+        return ArchitectureIntelligence(self.store).get_repository_health(repository_id, limit)
 
     def list_repositories(self) -> list[RepositoryRecord]:
         """Scanned repositories, most recently scanned first."""

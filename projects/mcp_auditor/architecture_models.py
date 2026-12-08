@@ -92,3 +92,66 @@ class ArchitectureSummary(BaseModel):
     by_relationship_type: dict[str, int]  # every type in RELATIONSHIP_TYPES, zero included
     most_imported: list[tuple[str, int]]  # top internal import targets
     external_packages: int                # distinct depends_on targets
+
+
+# --------------------------------------------------------------------------- architecture intelligence
+# Findings computed from the stored inventory (architecture_modules + module_relationships).
+
+
+class ModuleConnectivity(BaseModel):
+    """Internal import edges of one module."""
+
+    module_name: str
+    layer_name: str
+    imported_by: int  # distinct internal modules importing it (fan-in)
+    imports: int      # distinct internal modules it imports (fan-out)
+    total: int        # imported_by + imports
+
+
+class LayerViolation(BaseModel):
+    """An internal import that goes against the layer dependency rules."""
+
+    source_module: str
+    source_layer: str
+    target_module: str
+    target_layer: str
+    rule: str
+
+
+class CircularDependency(BaseModel):
+    """A set of modules that import one another directly or indirectly."""
+
+    modules: list[str]  # sorted
+    size: int
+
+
+class OrphanedModule(BaseModel):
+    """A code module with no internal import in either direction and no incoming reference."""
+
+    module_name: str
+    module_path: str
+    language: str
+    layer_name: str
+
+
+class HealthCheck(BaseModel):
+    """Pass/warn status of one health finding."""
+
+    name: str
+    count: int
+    status: str  # 'pass' | 'warn'
+    detail: str
+
+
+class RepositoryHealth(BaseModel):
+    """Architecture intelligence findings for one repository."""
+
+    repository_id: int
+    module_count: int
+    import_count: int
+    top_connected: list[ModuleConnectivity] = Field(default_factory=list)
+    most_imported: list[ModuleConnectivity] = Field(default_factory=list)
+    layer_violations: list[LayerViolation] = Field(default_factory=list)
+    circular_dependencies: list[CircularDependency] = Field(default_factory=list)
+    orphaned_modules: list[OrphanedModule] = Field(default_factory=list)
+    checks: list[HealthCheck] = Field(default_factory=list)

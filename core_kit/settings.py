@@ -22,7 +22,7 @@ class AppConfig(BaseModel):
     """General application metadata."""
 
     name: str = "AI Portfolio Command Center"
-    version: str = "0.3.0"
+    version: str = "0.4.0"
     environment: str = "development"
 
 

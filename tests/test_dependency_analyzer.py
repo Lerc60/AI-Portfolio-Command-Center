@@ -240,7 +240,7 @@ def test_dependencies_tab_shows_stored_results(store: SQLiteStore, sample_repo: 
     at.run()
 
     assert not at.exception
-    assert [tab.label for tab in at.tabs] == ["Repository Scanner", "Dependencies", "MCP Servers"]
+    assert [tab.label for tab in at.tabs] == ["Repository Scanner", "Dependencies", "Architecture", "MCP Servers"]
     metrics = {metric.label: metric.value for metric in at.metric}
     assert metrics["Dependency Count"] == "9"
     assert metrics["Manifest Files"] == "3"

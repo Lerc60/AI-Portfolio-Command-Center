@@ -1,8 +1,11 @@
-"""MCP Auditor page: Repository Scanner, Dependency Analyzer and MCP server registry.
+"""MCP Auditor page: Repository Scanner, Dependency Analyzer, Architecture Inventory and MCP servers.
 
 * Repository Scanner: index a local folder's file metadata, or pick a
-  previously scanned repository. Scanning also extracts dependencies.
+  previously scanned repository. Scanning also extracts dependencies and
+  builds the architecture inventory.
 * Dependencies: declared dependencies of the selected repository.
+* Architecture: modules, layers, entry points and module relationships, plus
+  the Markdown inventory report.
 * MCP Servers: server registration and health checks.
 
 The selected repository is shared between tabs through
@@ -32,13 +35,15 @@ LAST_SCAN = "repository_scan_result"
 def render(store: SQLiteStore, settings: Settings) -> None:
     """Render the MCP Auditor page with its tabs."""
     st.title("🛡️ MCP Auditor")
-    tab_scanner, tab_dependencies, tab_servers = st.tabs(
-        ["Repository Scanner", "Dependencies", "MCP Servers"]
+    tab_scanner, tab_dependencies, tab_architecture, tab_servers = st.tabs(
+        ["Repository Scanner", "Dependencies", "Architecture", "MCP Servers"]
     )
     with tab_scanner:
         render_repository_scanner(store, settings)
     with tab_dependencies:
         render_dependencies(store, settings)
+    with tab_architecture:
+        render_architecture(store, settings)
     with tab_servers:
         render_mcp_servers(store, settings)
 
@@ -46,7 +51,7 @@ def render(store: SQLiteStore, settings: Settings) -> None:
 def _run_scan(service: RepositoryService, repository_path: str) -> ScanResult | None:
     """Scan a folder, showing a friendly error instead of raising."""
     try:
-        with st.spinner("Scanning repository and extracting dependencies…"):
+        with st.spinner("Scanning repository, extracting dependencies and building the architecture inventory…"):
             return service.scan_repository(repository_path.strip().strip('"'))
     except PermissionError:
         st.error("The application cannot access that folder.")
@@ -91,7 +96,7 @@ def render_repository_scanner(store: SQLiteStore, settings: Settings) -> None:
         format_func=lambda rid: f"{repositories[rid].name}  ·  {repositories[rid].path}",
         key=ACTIVE_REPOSITORY,
     )
-    if rescan.button("Rescan", help="Re-index files and dependencies of the selected repository"):
+    if rescan.button("Rescan", help="Re-index files, dependencies and architecture of the selected repository"):
         result = _run_scan(service, repositories[repository_id].path)
         if result is not None:
             st.session_state[LAST_SCAN] = result
@@ -100,7 +105,9 @@ def render_repository_scanner(store: SQLiteStore, settings: Settings) -> None:
     if result is not None and result.repository_id == repository_id:
         st.success(
             f"Scan complete: {result.dependency_count:,} dependencies extracted from "
-            f"{result.manifests_parsed} manifest file(s). See the Dependencies tab."
+            f"{result.manifests_parsed} manifest file(s); {result.module_count:,} modules, "
+            f"{result.relationship_count:,} relationships and {result.entry_point_count} entry point(s) "
+            "inventoried. See the Dependencies and Architecture tabs."
         )
         if result.failed_manifests:
             st.warning(
@@ -208,6 +215,112 @@ def render_dependencies(store: SQLiteStore, settings: Settings) -> None:
         pd.DataFrame(rows, columns=["Package", "Version", "Ecosystem", "Source File"]),
         hide_index=True,
     )
+
+
+# --------------------------------------------------------------------------- architecture
+
+
+def render_architecture(store: SQLiteStore, settings: Settings) -> None:
+    """Show the selected repository's stored architecture inventory and write its report."""
+    repository_id = st.session_state.get(ACTIVE_REPOSITORY)
+    if repository_id is None:
+        st.info("Scan or select a repository in the Repository Scanner tab to see its architecture.")
+        return
+
+    service = RepositoryService(store)
+    try:
+        summary = service.get_architecture_summary(repository_id)
+        layers = service.get_layer_breakdown(repository_id)
+        modules = service.get_architecture_modules(repository_id)
+        relationships = service.get_module_relationships(repository_id)
+        entry_points = service.get_entry_points(repository_id)
+    except sqlite3.Error:
+        st.error("Could not load the architecture inventory. See the application logs.")
+        return
+
+    if summary.module_count == 0:
+        st.info(
+            "No architecture inventory for this repository yet. Use Rescan in the Repository Scanner tab "
+            "to build it (supported: Python, JavaScript, TypeScript, React, JSON, YAML, Markdown, HTML, CSS, SQL)."
+        )
+        return
+
+    modules_metric, layers_metric, entry_metric, relationships_metric = st.columns(4)
+    modules_metric.metric("Module Count", f"{summary.module_count:,}")
+    layers_metric.metric("Layers", f"{summary.layer_count}")
+    entry_metric.metric("Entry Point Count", f"{summary.entry_point_count:,}")
+    relationships_metric.metric("Relationship Count", f"{summary.relationship_count:,}")
+
+    chart_column, breakdown_column = st.columns([3, 2])
+    chart_column.plotly_chart(
+        px.bar(
+            [layer.model_dump() for layer in layers],
+            x="layer_name",
+            y="module_count",
+            labels={"layer_name": "Layer", "module_count": "Modules"},
+            title="Layer distribution",
+        )
+    )
+    with breakdown_column:
+        st.subheader("Layer breakdown")
+        st.dataframe(
+            pd.DataFrame([(l.layer_name, l.module_count) for l in layers], columns=["Layer", "Modules"]),
+            hide_index=True,
+        )
+        st.dataframe(
+            pd.DataFrame(list(summary.by_relationship_type.items()), columns=["Relationship", "Count"]),
+            hide_index=True,
+        )
+
+    st.subheader("Modules")
+    layer_filter = st.selectbox("Layer", ["All"] + [l.layer_name for l in layers], key="architecture_layer_filter")
+    st.dataframe(
+        pd.DataFrame(
+            [(m.module_name, m.module_path, m.language, m.layer_name)
+             for m in modules if layer_filter in ("All", m.layer_name)],
+            columns=["Module", "Path", "Language", "Layer"],
+        ),
+        hide_index=True,
+    )
+
+    st.subheader("Relationships")
+    type_filter = st.selectbox(
+        "Relationship type", ["All", *summary.by_relationship_type], key="architecture_relationship_filter"
+    )
+    st.dataframe(
+        pd.DataFrame(
+            [(r.source_module, r.relationship_type, r.target_module)
+             for r in relationships if type_filter in ("All", r.relationship_type)],
+            columns=["Source", "Relationship", "Target"],
+        ),
+        hide_index=True,
+    )
+
+    st.subheader("Entry points")
+    if entry_points:
+        st.dataframe(
+            pd.DataFrame([(e.file_path, e.entry_type) for e in entry_points], columns=["File", "Type"]),
+            hide_index=True,
+        )
+    else:
+        st.caption("No entry points detected.")
+
+    st.subheader("Report")
+    if st.button("Generate architecture report", help="Write outputs/reports/architecture_inventory.md"):
+        try:
+            path = service.write_architecture_report(
+                repository_id, settings.resolve(settings.paths.outputs) / "reports"
+            )
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            st.error(f"Could not write the report. {exc}")
+        else:
+            st.success(f"Report written to {path}")
+            st.download_button(
+                "Download architecture_inventory.md",
+                data=path.read_text(encoding="utf-8"),
+                file_name=path.name,
+                mime="text/markdown",
+            )
 
 
 # --------------------------------------------------------------------------- MCP servers

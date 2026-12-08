@@ -1,7 +1,8 @@
 """Persist repository snapshots and query their indexed metadata.
 
-A scan indexes file metadata (Repository Scanner) and then extracts declared
-dependencies from the indexed manifests (Dependency Analyzer).
+A scan indexes file metadata (Repository Scanner), extracts declared
+dependencies from the indexed manifests (Dependency Analyzer), then builds the
+architecture inventory of the indexed files (Architecture Inventory Engine).
 """
 from __future__ import annotations
 
@@ -15,6 +16,11 @@ from pydantic import BaseModel, Field
 
 from core_kit.logger import get_logger
 from core_kit.sqlite_store import SQLiteStore
+from projects.mcp_auditor.architecture_inventory import ArchitectureInventory
+from projects.mcp_auditor.architecture_models import (
+    ArchitectureInventoryResult, ArchitectureModule, ArchitectureSummary, EntryPoint,
+    ModuleRelationship, TechnologyLayer,
+)
 from projects.mcp_auditor.dependency_analyzer import DependencyAnalyzer
 from projects.mcp_auditor.repository_scanner import RepositoryFile, discover_files
 
@@ -22,13 +28,16 @@ log = get_logger(__name__)
 
 
 class ScanResult(BaseModel):
-    """Identity of the indexed repository, filesystem errors and dependency extraction outcome."""
+    """Identity of the indexed repository, filesystem errors, dependency and architecture outcome."""
 
     repository_id: int
     skipped_entries: int
     dependency_count: int = 0
     manifests_parsed: int = 0
     failed_manifests: list[str] = Field(default_factory=list)
+    module_count: int = 0
+    relationship_count: int = 0
+    entry_point_count: int = 0
 
 
 class RepositoryRecord(BaseModel):
@@ -72,11 +81,11 @@ class RepositoryService:
             raise
 
     def scan_repository(self, repository_path: str | Path) -> ScanResult:
-        """Index a folder, replace its file snapshot, then extract its dependencies.
+        """Index a folder, replace its file snapshot, then extract dependencies and architecture.
 
-        The file snapshot and scan history row are committed in one transaction
-        before dependency extraction, which replaces the dependency snapshot in
-        its own transaction.
+        The file snapshot and scan history row are committed in one transaction.
+        Dependency extraction and the architecture inventory each replace their
+        own snapshot in a further transaction.
         """
         scan = discover_files(repository_path)
         root = os.path.normcase(str(scan.root))
@@ -107,13 +116,48 @@ class RepositoryService:
                 (repository_id, len(scan.files), len({f.language for f in scan.files})),
             )
         dependencies = DependencyAnalyzer(self.store).scan_dependencies(repository_id)
+        inventory = self.build_architecture_inventory(repository_id)
         return ScanResult(
             repository_id=repository_id,
             skipped_entries=scan.skipped_entries,
             dependency_count=len(dependencies.dependencies),
             manifests_parsed=dependencies.manifests_parsed,
             failed_manifests=dependencies.failed_manifests,
+            module_count=len(inventory.modules),
+            relationship_count=len(inventory.relationships),
+            entry_point_count=len(inventory.entry_points),
         )
+
+    # ------------------------------------------------------------------ architecture inventory
+    def build_architecture_inventory(self, repository_id: int) -> ArchitectureInventoryResult:
+        """Classify the indexed files of a scanned repository and replace its stored inventory."""
+        return ArchitectureInventory(self.store).build_inventory(repository_id)
+
+    def get_architecture_summary(self, repository_id: int) -> ArchitectureSummary:
+        """Module, layer, entry point and relationship counts of the stored inventory."""
+        return ArchitectureInventory(self.store).get_architecture_summary(repository_id)
+
+    def get_architecture_modules(self, repository_id: int) -> list[ArchitectureModule]:
+        """Stored modules with their layer, ordered by path."""
+        return ArchitectureInventory(self.store).get_modules(repository_id)
+
+    def get_module_relationships(
+        self, repository_id: int, relationship_type: str | None = None
+    ) -> list[ModuleRelationship]:
+        """Stored module relationships, optionally of one type."""
+        return ArchitectureInventory(self.store).get_module_relationships(repository_id, relationship_type)
+
+    def get_layer_breakdown(self, repository_id: int) -> list[TechnologyLayer]:
+        """Module count of each detected layer, largest first."""
+        return ArchitectureInventory(self.store).get_layer_breakdown(repository_id)
+
+    def get_entry_points(self, repository_id: int) -> list[EntryPoint]:
+        """Detected entry points ordered by path."""
+        return ArchitectureInventory(self.store).get_entry_points(repository_id)
+
+    def write_architecture_report(self, repository_id: int, output_dir: Path | None = None) -> Path:
+        """Write ``architecture_inventory.md`` (default: ``outputs/reports``) and return its path."""
+        return ArchitectureInventory(self.store).write_report(repository_id, output_dir)
 
     def list_repositories(self) -> list[RepositoryRecord]:
         """Scanned repositories, most recently scanned first."""

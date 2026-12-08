@@ -1,0 +1,276 @@
+"""MCP Auditor page: Repository Scanner, Dependency Analyzer and MCP server registry.
+
+* Repository Scanner: index a local folder's file metadata, or pick a
+  previously scanned repository. Scanning also extracts dependencies.
+* Dependencies: declared dependencies of the selected repository.
+* MCP Servers: server registration and health checks.
+
+The selected repository is shared between tabs through
+``st.session_state["active_repository_id"]``.
+"""
+from __future__ import annotations
+
+import shlex
+import shutil
+import sqlite3
+from datetime import datetime
+
+import pandas as pd
+import plotly.express as px
+import requests
+import streamlit as st
+
+from core_kit.settings import Settings
+from core_kit.sqlite_store import SQLiteStore
+from projects.mcp_auditor.dependency_analyzer import ECOSYSTEM_LABELS, DependencyAnalyzer
+from projects.mcp_auditor.repository_service import RepositoryService, ScanResult
+
+ACTIVE_REPOSITORY = "active_repository_id"
+LAST_SCAN = "repository_scan_result"
+
+
+def render(store: SQLiteStore, settings: Settings) -> None:
+    """Render the MCP Auditor page with its tabs."""
+    st.title("🛡️ MCP Auditor")
+    tab_scanner, tab_dependencies, tab_servers = st.tabs(
+        ["Repository Scanner", "Dependencies", "MCP Servers"]
+    )
+    with tab_scanner:
+        render_repository_scanner(store, settings)
+    with tab_dependencies:
+        render_dependencies(store, settings)
+    with tab_servers:
+        render_mcp_servers(store, settings)
+
+
+def _run_scan(service: RepositoryService, repository_path: str) -> ScanResult | None:
+    """Scan a folder, showing a friendly error instead of raising."""
+    try:
+        with st.spinner("Scanning repository and extracting dependencies…"):
+            return service.scan_repository(repository_path.strip().strip('"'))
+    except PermissionError:
+        st.error("The application cannot access that folder.")
+    except (OSError, ValueError, RuntimeError) as exc:
+        st.error(f"Could not scan the folder. {exc}")
+    except sqlite3.Error:
+        st.error("Could not save the scan to the database. See the application logs.")
+    return None
+
+
+def render_repository_scanner(store: SQLiteStore, settings: Settings) -> None:
+    """Scan a new folder or select a scanned repository, then show its stored scan results."""
+    service = RepositoryService(store)
+    with st.form("repository_scanner"):
+        repository_path = st.text_input(
+            "Repository folder path",
+            placeholder=r"C:\path\to\repository",
+        )
+        submitted = st.form_submit_button("Scan Repository", type="primary")
+
+    if submitted:
+        result = _run_scan(service, repository_path)
+        if result is None:
+            return
+        st.session_state[LAST_SCAN] = result
+        st.session_state[ACTIVE_REPOSITORY] = result.repository_id
+
+    try:
+        repositories = {repo.id: repo for repo in service.list_repositories()}
+    except sqlite3.Error:
+        st.error("Could not load scanned repositories. See the application logs.")
+        return
+    if not repositories:
+        return
+    if st.session_state.get(ACTIVE_REPOSITORY) not in repositories:
+        st.session_state[ACTIVE_REPOSITORY] = next(iter(repositories))  # most recently scanned
+
+    selected, rescan = st.columns([4, 1], vertical_alignment="bottom")
+    repository_id = selected.selectbox(
+        "Repository",
+        options=list(repositories),
+        format_func=lambda rid: f"{repositories[rid].name}  ·  {repositories[rid].path}",
+        key=ACTIVE_REPOSITORY,
+    )
+    if rescan.button("Rescan", help="Re-index files and dependencies of the selected repository"):
+        result = _run_scan(service, repositories[repository_id].path)
+        if result is not None:
+            st.session_state[LAST_SCAN] = result
+
+    result = st.session_state.get(LAST_SCAN)
+    if result is not None and result.repository_id == repository_id:
+        st.success(
+            f"Scan complete: {result.dependency_count:,} dependencies extracted from "
+            f"{result.manifests_parsed} manifest file(s). See the Dependencies tab."
+        )
+        if result.failed_manifests:
+            st.warning(
+                "Some manifests could not be parsed and were skipped: "
+                + ", ".join(result.failed_manifests)
+            )
+
+    try:
+        stats = service.get_repository_stats(repository_id)
+        files = service.get_repository_files(repository_id)
+        breakdown = service.get_language_breakdown(repository_id)
+    except sqlite3.Error:
+        st.error("Could not load the scan results. See the application logs.")
+        return
+
+    if result is not None and result.repository_id == repository_id and result.skipped_entries:
+        st.warning(f"Scan completed with {result.skipped_entries:,} filesystem errors. See the application logs.")
+
+    total, languages, size = st.columns(3)
+    total.metric("Total Files", f"{stats.total_files:,}")
+    languages.metric("Languages Detected", f"{stats.total_languages:,}")
+    size.metric("Repository Size", f"{stats.size_bytes:,} B")
+
+    if breakdown:
+        chart = px.bar(
+            [row.model_dump() for row in breakdown],
+            x="language",
+            y="total_files",
+            labels={"language": "Language", "total_files": "Files"},
+        )
+        st.plotly_chart(chart)
+
+    st.dataframe(
+        pd.DataFrame(
+            [(f.file_name, f.language, f.extension, f.size_bytes) for f in files],
+            columns=["File Name", "Language", "Extension", "Size"],
+        ),
+        column_config={"Size": st.column_config.NumberColumn("Size", help="Size in bytes")},
+        hide_index=True,
+    )
+
+
+# --------------------------------------------------------------------------- dependencies
+
+
+def render_dependencies(store: SQLiteStore, settings: Settings) -> None:
+    """Show the selected repository's declared dependencies."""
+    repository_id = st.session_state.get(ACTIVE_REPOSITORY)
+    if repository_id is None:
+        st.info("Scan or select a repository in the Repository Scanner tab to see its dependencies.")
+        return
+
+    analyzer = DependencyAnalyzer(store)
+    try:
+        summary = analyzer.get_dependency_summary(repository_id)
+        dependencies = analyzer.get_dependencies(repository_id)
+    except sqlite3.Error:
+        st.error("Could not load dependencies. See the application logs.")
+        return
+
+    if summary.total_dependencies == 0:
+        st.info(
+            "No dependencies recorded for this repository. Supported manifests: "
+            "requirements.txt, pyproject.toml and package.json. Use Rescan after adding one."
+        )
+        return
+
+    count, unique, manifests = st.columns(3)
+    count.metric("Dependency Count", f"{summary.total_dependencies:,}")
+    unique.metric("Unique Packages", f"{summary.unique_packages:,}")
+    manifests.metric("Manifest Files", f"{summary.manifest_files:,}")
+
+    chart = px.bar(
+        x=list(summary.chart_breakdown),
+        y=list(summary.chart_breakdown.values()),
+        labels={"x": "Ecosystem", "y": "Dependencies"},
+        title="Dependencies by ecosystem",
+    )
+    st.plotly_chart(chart)
+
+    st.subheader("Ecosystem breakdown")
+    by_ecosystem, by_manifest = st.columns(2)
+    by_ecosystem.dataframe(
+        pd.DataFrame(
+            [(ECOSYSTEM_LABELS.get(name, name.title()), n) for name, n in summary.by_ecosystem.items()],
+            columns=["Ecosystem", "Dependencies"],
+        ),
+        hide_index=True,
+    )
+    by_manifest.dataframe(
+        pd.DataFrame(list(summary.by_source_file.items()), columns=["Manifest", "Dependencies"]),
+        hide_index=True,
+    )
+
+    st.subheader("Dependency table")
+    labels = ["All"] + [ECOSYSTEM_LABELS.get(name, name.title()) for name in summary.by_ecosystem]
+    chosen = st.selectbox("Ecosystem", labels, key="dependency_ecosystem_filter")
+    rows = [
+        (d.package_name, d.package_version or "unspecified", ECOSYSTEM_LABELS.get(d.ecosystem, d.ecosystem), d.source_file)
+        for d in dependencies
+    ]
+    if chosen != "All":
+        rows = [row for row in rows if row[2] == chosen]
+    st.dataframe(
+        pd.DataFrame(rows, columns=["Package", "Version", "Ecosystem", "Source File"]),
+        hide_index=True,
+    )
+
+
+# --------------------------------------------------------------------------- MCP servers
+# Server registry and health audit, unchanged from the page's previous version.
+
+
+def audit_server(server: dict, timeout: float) -> str:
+    """Return a short health status for one registered server."""
+    endpoint = server["endpoint"].strip()
+    if server["transport"] == "stdio":
+        try:
+            executable = shlex.split(endpoint, posix=False)[0]
+        except (ValueError, IndexError):
+            return "❌ invalid command"
+        return "✅ executable found" if shutil.which(executable) else f"❌ '{executable}' not on PATH"
+    try:
+        resp = requests.get(endpoint, timeout=timeout)
+        return f"✅ HTTP {resp.status_code}" if resp.status_code < 500 else f"⚠️ HTTP {resp.status_code}"
+    except requests.RequestException as exc:
+        return f"❌ {type(exc).__name__}"
+
+
+def render_mcp_servers(store: SQLiteStore, settings: Settings) -> None:
+    """Register MCP servers and check that they are reachable."""
+    st.write("Keep an inventory of Model Context Protocol servers and verify they are reachable.")
+
+    with st.expander("Register a server", expanded=False):
+        with st.form("mcp_form", clear_on_submit=True):
+            name = st.text_input("Name")
+            transport = st.selectbox("Transport", ["stdio", "http", "sse"])
+            endpoint = st.text_input("Command (stdio) or URL (http/sse)")
+            description = st.text_area("Description", height=80)
+            if st.form_submit_button("Save"):
+                if name and endpoint:
+                    try:
+                        store.insert(
+                            "mcp_servers",
+                            {"name": name, "transport": transport, "endpoint": endpoint, "description": description},
+                        )
+                        store.log_audit("mcp.register", name)
+                        st.success(f"Registered {name}")
+                    except Exception as exc:
+                        st.error(f"Could not save: {exc}")
+                else:
+                    st.error("Name and endpoint are required.")
+
+    servers = store.query("SELECT * FROM mcp_servers ORDER BY name")
+    if not servers:
+        st.info("No MCP servers registered yet.")
+        return
+
+    if st.button("Run audit", type="primary"):
+        now = datetime.now().isoformat(timespec="seconds")
+        for server in servers:
+            status = audit_server(server, settings.mcp.audit_timeout_seconds)
+            store.update("mcp_servers", server["id"], {"last_status": status, "last_checked": now})
+        store.log_audit("mcp.audit", f"{len(servers)} servers")
+        servers = store.query("SELECT * FROM mcp_servers ORDER BY name")
+
+    st.dataframe(
+        [
+            {k: s[k] for k in ("name", "transport", "endpoint", "last_status", "last_checked")}
+            for s in servers
+        ],
+        hide_index=True,
+    )

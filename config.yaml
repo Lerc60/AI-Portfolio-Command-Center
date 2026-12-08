@@ -1,0 +1,71 @@
+# AI Portfolio Command Center configuration.
+# Values here can be overridden by environment variables (see .env.example).
+
+app:
+  name: AI Portfolio Command Center
+  version: 0.3.0
+  environment: development
+
+llm:
+  # Which local server the agents use: ollama | lmstudio (switchable in the sidebar)
+  provider: ollama
+  temperature: 0.2
+  timeout_seconds: 180
+  # When the server is unreachable, return placeholder text instead of failing,
+  # so the UI and pipelines stay usable offline.
+  offline_fallback: true
+  ollama:
+    base_url: http://localhost:11434
+    default_model: llama3.1:8b
+  lmstudio:
+    base_url: http://localhost:1234/v1
+    # Empty = first chat model LM Studio lists (it loads models on demand).
+    default_model: ""
+
+comfyui:
+  enabled: true
+  # Address of a LOCAL ComfyUI install (Comfy Cloud has no local API).
+  base_url: http://127.0.0.1:8188
+  # Empty = first checkpoint found in ComfyUI's models/checkpoints.
+  default_checkpoint: ""
+  timeout_seconds: 300
+  width: 1024
+  height: 1024
+  steps: 25
+  cfg: 7.0
+  sampler: euler
+  scheduler: normal
+  negative_prompt: blurry, low quality, watermark, text
+
+database:
+  path: database/app.db
+  schema_path: database/schema.sql
+  migrations_dir: database/migrations
+  backup_dir: database/backups
+
+logging:
+  level: INFO
+  directory: logs
+  max_bytes: 5000000
+  backup_count: 3
+
+paths:
+  outputs: outputs
+  prompts: prompts
+
+mcp:
+  enabled: true
+  audit_timeout_seconds: 3
+  servers: []
+  # Example:
+  # - name: filesystem
+  #   transport: stdio
+  #   endpoint: npx -y @modelcontextprotocol/server-filesystem C:/data
+
+features:
+  research_factory: true
+  mcp_auditor: true
+  rag_hub: true
+  plex_metadata_engine: true
+  image_studio: true
+  analytics: true

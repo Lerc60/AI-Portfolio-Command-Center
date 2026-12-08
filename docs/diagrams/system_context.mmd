@@ -1,0 +1,12 @@
+%% Mermaid diagram - render in VS Code, GitHub or mermaid.live
+flowchart LR
+    User((User)) --> UI[Streamlit app]
+    UI --> Agents[Agents / Orchestrator]
+    UI --> Modules[Modules]
+    Agents --> Core[core_kit]
+    Modules --> Core
+    Core --> DB[(SQLite app.db)]
+    Core --> Ollama[[Ollama]]
+    UI --> MCP[[MCP servers]]
+    PA[Power Automate] -. webhook .-> UI
+    CS[Copilot Studio] -. connector .-> UI

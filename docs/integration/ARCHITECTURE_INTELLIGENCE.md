@@ -1,5 +1,7 @@
 # MCP Auditor: Architecture Intelligence and the Repository Health view
 
+> **v0.5.0:** module importance scores, dependency hubs, the Architecture Health Score and stored insights are documented in `ARCHITECTURE_INTELLIGENCE_v0.5.0.md`. The Repository Health findings below are unchanged and still computed on demand.
+
 Architecture Intelligence computes health findings from the inventory already stored by the Architecture Inventory Engine:
 - `architecture_modules`
 - `module_relationships`

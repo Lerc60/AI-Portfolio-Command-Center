@@ -317,7 +317,10 @@ def test_architecture_tab_renders_and_writes_report(store: SQLiteStore, scanned:
     at.run()
 
     assert not at.exception
-    assert [tab.label for tab in at.tabs] == ["Repository Scanner", "Dependencies", "Architecture", "Repository Health", "MCP Servers"]
+    assert [tab.label for tab in at.tabs] == [
+        "Repository Scanner", "Dependencies", "Architecture", "Repository Health",
+        "Architecture Intelligence", "MCP Servers",
+    ]
     metrics = {metric.label: metric.value for metric in at.metric}
     assert metrics["Module Count"] == "21"
     assert metrics["Layers"] == "8"

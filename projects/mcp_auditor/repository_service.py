@@ -2,7 +2,9 @@
 
 A scan indexes file metadata (Repository Scanner), extracts declared
 dependencies from the indexed manifests (Dependency Analyzer), then builds the
-architecture inventory of the indexed files (Architecture Inventory Engine).
+architecture inventory of the indexed files (Architecture Inventory Engine),
+and finally scores the inventory and stores its insights (Architecture
+Intelligence).
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ from typing import Iterator
 from pydantic import BaseModel, Field
 
 from core_kit.logger import get_logger
+from core_kit.settings import PROJECT_ROOT, get_settings
 from core_kit.sqlite_store import SQLiteStore
 from projects.mcp_auditor.architecture_intelligence import ArchitectureIntelligence
 from projects.mcp_auditor.architecture_inventory import ArchitectureInventory
@@ -22,8 +25,11 @@ from projects.mcp_auditor.architecture_models import (
     ArchitectureInventoryResult, ArchitectureModule, ArchitectureSummary, EntryPoint,
     ModuleRelationship, RepositoryHealth, TechnologyLayer,
 )
+from projects.mcp_auditor.intelligence_models import (
+    ArchitectureInsight, ArchitectureIntelligenceResult, ModuleScore,
+)
 from projects.mcp_auditor.dependency_analyzer import DependencyAnalyzer
-from projects.mcp_auditor.repository_scanner import RepositoryFile, discover_files
+from projects.mcp_auditor.repository_scanner import RepositoryFile, discover_files, resolve_repository_path
 
 log = get_logger(__name__)
 
@@ -39,6 +45,9 @@ class ScanResult(BaseModel):
     module_count: int = 0
     relationship_count: int = 0
     entry_point_count: int = 0
+    health_score: float | None = None
+    health_grade: str = ""
+    insight_count: int = 0
 
 
 class RepositoryRecord(BaseModel):
@@ -68,8 +77,18 @@ class LanguageCount(BaseModel):
 class RepositoryService:
     """Use the application's configured SQLite store for repository indexing."""
 
-    def __init__(self, store: SQLiteStore) -> None:
+    def __init__(self, store: SQLiteStore, search_roots: list[str | Path] | None = None) -> None:
+        """``search_roots``: folders a bare repository name is looked up in.
+
+        Default: ``repository_scanner.search_roots`` from config.yaml, then the
+        folder holding this application (e.g. ``...\\Projects``).
+        """
         self.store = store
+        if search_roots is None:
+            settings = get_settings()
+            search_roots = [settings.resolve(root) for root in settings.repository_scanner.search_roots]
+            search_roots.append(PROJECT_ROOT.parent)
+        self.search_roots: list[Path] = list(dict.fromkeys(Path(root) for root in search_roots))
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -81,14 +100,34 @@ class RepositoryService:
             log.exception("Repository database operation failed")
             raise
 
+    def resolve_repository_path(self, repository: str | Path) -> Path:
+        """Resolve an absolute path, relative path or bare repository name to an existing folder.
+
+        A bare name is also matched against already scanned repositories and
+        the parent folders of those repositories, then the search roots.
+        """
+        try:
+            known = [Path(repo.path) for repo in self.list_repositories()]
+        except sqlite3.Error:
+            known = []  # still resolvable through the working folder and search roots
+        roots = [*self.search_roots, *(path.parent for path in known)]
+        try:
+            return resolve_repository_path(repository, search_roots=dict.fromkeys(roots), known_repositories=known)
+        except (OSError, ValueError) as exc:
+            log.warning("Could not resolve repository %r: %s", str(repository), exc)
+            raise
+
     def scan_repository(self, repository_path: str | Path) -> ScanResult:
-        """Index a folder, replace its file snapshot, then extract dependencies and architecture.
+        """Index a folder, replace its file snapshot, then extract dependencies, architecture and intelligence.
+
+        ``repository_path`` may be an absolute path, a relative path or a bare
+        repository name (see :meth:`resolve_repository_path`).
 
         The file snapshot and scan history row are committed in one transaction.
-        Dependency extraction and the architecture inventory each replace their
-        own snapshot in a further transaction.
+        Dependency extraction, the architecture inventory and the architecture
+        intelligence each replace their own snapshot in a further transaction.
         """
-        scan = discover_files(repository_path)
+        scan = discover_files(self.resolve_repository_path(repository_path))
         root = os.path.normcase(str(scan.root))
         with self._connect() as conn:
             conn.execute(
@@ -118,6 +157,7 @@ class RepositoryService:
             )
         dependencies = DependencyAnalyzer(self.store).scan_dependencies(repository_id)
         inventory = self.build_architecture_inventory(repository_id)
+        intelligence = self.generate_architecture_intelligence(repository_id)
         return ScanResult(
             repository_id=repository_id,
             skipped_entries=scan.skipped_entries,
@@ -127,6 +167,9 @@ class RepositoryService:
             module_count=len(inventory.modules),
             relationship_count=len(inventory.relationships),
             entry_point_count=len(inventory.entry_points),
+            health_score=intelligence.health.score,
+            health_grade=intelligence.health.grade,
+            insight_count=len(intelligence.insights),
         )
 
     # ------------------------------------------------------------------ architecture inventory
@@ -163,6 +206,21 @@ class RepositoryService:
     def get_repository_health(self, repository_id: int, limit: int = 10) -> RepositoryHealth:
         """Connectivity, layer violations, cycles and orphans computed from the stored inventory."""
         return ArchitectureIntelligence(self.store).get_repository_health(repository_id, limit)
+
+    # ------------------------------------------------------------------ architecture intelligence
+    def generate_architecture_intelligence(self, repository_id: int) -> ArchitectureIntelligenceResult:
+        """Score the stored inventory and replace the repository's module scores and insights."""
+        return ArchitectureIntelligence(self.store).generate_intelligence(repository_id)
+
+    def get_module_scores(self, repository_id: int, limit: int | None = None) -> list[ModuleScore]:
+        """Stored module importance scores, highest first."""
+        return ArchitectureIntelligence(self.store).get_module_scores(repository_id, limit)
+
+    def get_architecture_insights(
+        self, repository_id: int, insight_type: str | None = None
+    ) -> list[ArchitectureInsight]:
+        """Stored architecture insights, optionally of one type."""
+        return ArchitectureIntelligence(self.store).get_insights(repository_id, insight_type)
 
     def list_repositories(self) -> list[RepositoryRecord]:
         """Scanned repositories, most recently scanned first."""

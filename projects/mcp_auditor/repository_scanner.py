@@ -1,10 +1,16 @@
-"""Discover repository file metadata without reading file contents."""
+"""Discover repository file metadata without reading file contents.
+
+:func:`resolve_repository_path` turns what a user typed (an absolute path, a
+relative path or a bare repository name) into an existing folder;
+:func:`discover_files` then walks that folder.
+"""
 from __future__ import annotations
 
 import os
 import stat
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterable
 
 from pydantic import BaseModel
 
@@ -16,6 +22,104 @@ EXCLUDED_DIRS = frozenset({
     ".git", ".venv", "venv", "node_modules", "dist", "build",
     "__pycache__", ".idea", ".vscode", "outputs", "logs",
 })
+
+
+class RepositoryPathError(ValueError):
+    """The input is not a usable repository path or name (empty, malformed, or ambiguous)."""
+
+
+class RepositoryNotFoundError(FileNotFoundError):
+    """No folder exists for the given repository path or name."""
+
+
+def _clean(user_input: str | Path) -> str:
+    """Strip whitespace and the quotes Windows "Copy as path" adds."""
+    text = str(user_input).strip()
+    while len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1].strip()
+    return text
+
+
+def is_repository_name(text: str) -> bool:
+    """True for a bare folder name such as ``flask``: no separator, drive, ``~``, ``.`` or ``..``."""
+    return (
+        bool(text)
+        and "/" not in text and "\\" not in text
+        and text not in (".", "..")
+        and not text.startswith("~")
+        and not Path(text).drive
+    )
+
+
+def resolve_repository_path(
+    user_input: str | Path,
+    search_roots: Iterable[str | Path] = (),
+    known_repositories: Iterable[str | Path] = (),
+) -> Path:
+    """Return the existing folder a user means, as an absolute resolved path.
+
+    * Absolute and relative paths (anything with a separator, ``.``, ``..``,
+      ``~`` or a drive) resolve as before: relative to the working folder.
+    * A bare name is looked up, in this order, as a folder in the working
+      folder, as the folder name of an already scanned repository
+      (``known_repositories``, case-insensitive), and as a sub-folder of each of
+      ``search_roots``. The same folder reached several ways is one match;
+      two different folders are ambiguous.
+
+    Raises :class:`RepositoryPathError` (empty, malformed or ambiguous input),
+    :class:`RepositoryNotFoundError` (nothing found) or :class:`NotADirectoryError`.
+    """
+    text = _clean(user_input)
+    if not text:
+        raise RepositoryPathError("Enter a repository folder path or name.")
+    if "\x00" in text:
+        raise RepositoryPathError(f"{text!r} is not a valid folder path.")
+
+    if not is_repository_name(text):
+        path = Path(text).expanduser()
+        try:
+            resolved = path.resolve(strict=True)
+        except FileNotFoundError:
+            raise RepositoryNotFoundError(f"Folder not found: {path}") from None
+        except (OSError, ValueError, RuntimeError):
+            raise RepositoryPathError(f"{text!r} is not a valid folder path.") from None
+        if not resolved.is_dir():
+            raise NotADirectoryError(f"Path is not a folder: {resolved}")
+        return resolved
+
+    wanted = text.casefold()
+    candidates = [Path.cwd() / text]
+    candidates += [Path(known) for known in known_repositories if Path(known).name.casefold() == wanted]
+    roots = [Path(root) for root in search_roots]
+    candidates += [root / text for root in roots]
+
+    found: dict[str, Path] = {}
+    invalid = False
+    for candidate in candidates:
+        try:
+            resolved = candidate.resolve(strict=True)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, RuntimeError):
+            invalid = True
+            continue
+        if resolved.is_dir():
+            found.setdefault(os.path.normcase(str(resolved)), resolved)
+
+    if len(found) == 1:
+        return next(iter(found.values()))
+    if len(found) > 1:
+        raise RepositoryPathError(
+            f"'{text}' matches several folders: " + "; ".join(str(p) for p in found.values())
+            + ". Enter the full path."
+        )
+    if invalid:
+        raise RepositoryPathError(f"'{text}' is not a valid folder name.")
+    looked_in = [str(Path.cwd()), *(str(root) for root in roots)]
+    raise RepositoryNotFoundError(
+        f"No folder named '{text}' was found in: " + "; ".join(dict.fromkeys(looked_in))
+        + ". Enter the full path, or add its parent folder to repository_scanner.search_roots in config.yaml."
+    )
 
 
 class RepositoryFile(BaseModel):

@@ -22,7 +22,7 @@ class AppConfig(BaseModel):
     """General application metadata."""
 
     name: str = "AI Portfolio Command Center"
-    version: str = "0.4.0"
+    version: str = "0.5.0"
     environment: str = "development"
 
 
@@ -114,6 +114,55 @@ class MCPConfig(BaseModel):
     servers: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class RepositoryScannerConfig(BaseModel):
+    """MCP Auditor Repository Scanner settings."""
+
+    # Extra folders where a bare repository name (e.g. "flask") is looked up.
+    # The folder holding this application is always searched after these.
+    search_roots: list[str] = Field(default_factory=list)
+
+
+class HubRiskConfig(BaseModel):
+    """Dependency-hub detection: z-score of a module's inbound relationships.
+
+    A module is a hub when it has at least ``min_inbound`` inbound relationships
+    and its inbound count is at least ``low_z`` standard deviations above the
+    repository mean. The z-score then sets the risk level.
+    """
+
+    min_inbound: int = 3
+    low_z: float = 1.0
+    medium_z: float = 2.0
+    high_z: float = 3.0
+
+
+class HealthWeightsConfig(BaseModel):
+    """Points the Architecture Health Score (out of 100) deducts, and each factor's cap."""
+
+    hub_high: float = 5
+    hub_medium: float = 3
+    hub_low: float = 1
+    hub_cap: float = 20
+    orphan_per_percent: float = 1      # per percent of code modules that are orphaned
+    orphan_cap: float = 20
+    per_cycle: float = 10
+    cycle_cap: float = 25
+    per_layer_violation: float = 3
+    layer_violation_cap: float = 20
+
+
+class ArchitectureIntelligenceConfig(BaseModel):
+    """Deterministic thresholds of the MCP Auditor's Architecture Intelligence engine."""
+
+    top_limit: int = 10
+    hubs: HubRiskConfig = Field(default_factory=HubRiskConfig)
+    health_weights: HealthWeightsConfig = Field(default_factory=HealthWeightsConfig)
+    # Lowest score for each grade, best first; anything below the last is F.
+    grade_thresholds: dict[str, float] = Field(
+        default_factory=lambda: {"A": 90, "B": 80, "C": 70, "D": 60}
+    )
+
+
 class Settings(BaseModel):
     """Root settings object."""
 
@@ -124,6 +173,10 @@ class Settings(BaseModel):
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
     mcp: MCPConfig = Field(default_factory=MCPConfig)
+    repository_scanner: RepositoryScannerConfig = Field(default_factory=RepositoryScannerConfig)
+    architecture_intelligence: ArchitectureIntelligenceConfig = Field(
+        default_factory=ArchitectureIntelligenceConfig
+    )
     features: dict[str, bool] = Field(default_factory=dict)
 
     def resolve(self, relative: str | Path) -> Path:

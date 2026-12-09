@@ -3,7 +3,7 @@
 
 app:
   name: AI Portfolio Command Center
-  version: 0.4.0
+  version: 0.5.0
   environment: development
 
 llm:
@@ -61,6 +61,35 @@ mcp:
   # - name: filesystem
   #   transport: stdio
   #   endpoint: npx -y @modelcontextprotocol/server-filesystem C:/data
+
+# MCP Auditor Repository Scanner. A repository can be entered as a full path or
+# as a bare folder name; names are looked up in the working folder, among scanned
+# repositories, in these folders, and in the folder holding this application.
+repository_scanner:
+  search_roots: []
+  # Example:
+  # - C:/Users/me/source/repos
+
+# MCP Auditor Architecture Intelligence (deterministic; no model calls).
+architecture_intelligence:
+  top_limit: 10            # rows in the top-modules and most-referenced lists
+  hubs:                    # z-score of a module's inbound relationships vs. the repository mean
+    min_inbound: 3
+    low_z: 1.0
+    medium_z: 2.0
+    high_z: 3.0
+  health_weights:          # points deducted from 100, each factor capped
+    hub_high: 5
+    hub_medium: 3
+    hub_low: 1
+    hub_cap: 20
+    orphan_per_percent: 1  # per percent of code modules that are orphaned
+    orphan_cap: 20
+    per_cycle: 10
+    cycle_cap: 25
+    per_layer_violation: 3
+    layer_violation_cap: 20
+  grade_thresholds: {A: 90, B: 80, C: 70, D: 60}
 
 features:
   research_factory: true

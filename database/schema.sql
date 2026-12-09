@@ -194,3 +194,28 @@ CREATE INDEX IF NOT EXISTS idx_architecture_modules_repository ON architecture_m
 CREATE INDEX IF NOT EXISTS idx_module_relationships_repository ON module_relationships (repository_id, relationship_type);
 CREATE INDEX IF NOT EXISTS idx_technology_layers_repository ON technology_layers (repository_id);
 CREATE INDEX IF NOT EXISTS idx_entry_points_repository ON entry_points (repository_id);
+
+-- MCP Auditor architecture intelligence (migration 0004_architecture_intelligence; keep both in sync).
+CREATE TABLE IF NOT EXISTS architecture_insights (
+    id            INTEGER PRIMARY KEY,
+    repository_id INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    insight_type  TEXT    NOT NULL,
+    title         TEXT    NOT NULL,
+    description   TEXT    NOT NULL DEFAULT '',
+    score         REAL    NOT NULL DEFAULT 0,
+    severity      TEXT    NOT NULL DEFAULT 'INFO' CHECK (severity IN ('INFO', 'LOW', 'MEDIUM', 'HIGH')),
+    created_at    TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS module_scores (
+    id                     INTEGER PRIMARY KEY,
+    repository_id          INTEGER NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    module_name            TEXT    NOT NULL,
+    importance_score       REAL    NOT NULL CHECK (importance_score >= 0),
+    inbound_relationships  INTEGER NOT NULL CHECK (inbound_relationships >= 0),
+    outbound_relationships INTEGER NOT NULL CHECK (outbound_relationships >= 0),
+    created_at             TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_architecture_insights_repository ON architecture_insights (repository_id, insight_type);
+CREATE INDEX IF NOT EXISTS idx_module_scores_repository ON module_scores (repository_id, importance_score);

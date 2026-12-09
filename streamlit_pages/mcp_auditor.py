@@ -8,6 +8,8 @@
   the Markdown inventory report.
 * Repository Health: connectivity, layer violations, circular dependencies
   and orphaned modules computed from the stored inventory.
+* Architecture Intelligence: the stored Architecture Health Score, module
+  importance scores, dependency hubs, most referenced modules and orphans.
 * MCP Servers: server registration and health checks.
 
 The selected repository is shared between tabs through
@@ -28,6 +30,10 @@ import streamlit as st
 from core_kit.settings import Settings
 from core_kit.sqlite_store import SQLiteStore
 from projects.mcp_auditor.dependency_analyzer import ECOSYSTEM_LABELS, DependencyAnalyzer
+from projects.mcp_auditor.intelligence_models import (
+    DEPENDENCY_HUB, MOST_REFERENCED, ORPHANED_MODULE, REPOSITORY_HEALTH, SEVERITIES,
+)
+from projects.mcp_auditor.repository_scanner import RepositoryNotFoundError, RepositoryPathError
 from projects.mcp_auditor.repository_service import RepositoryService, ScanResult
 
 ACTIVE_REPOSITORY = "active_repository_id"
@@ -37,8 +43,9 @@ LAST_SCAN = "repository_scan_result"
 def render(store: SQLiteStore, settings: Settings) -> None:
     """Render the MCP Auditor page with its tabs."""
     st.title("🛡️ MCP Auditor")
-    tab_scanner, tab_dependencies, tab_architecture, tab_health, tab_servers = st.tabs(
-        ["Repository Scanner", "Dependencies", "Architecture", "Repository Health", "MCP Servers"]
+    tab_scanner, tab_dependencies, tab_architecture, tab_health, tab_intelligence, tab_servers = st.tabs(
+        ["Repository Scanner", "Dependencies", "Architecture", "Repository Health",
+         "Architecture Intelligence", "MCP Servers"]
     )
     with tab_scanner:
         render_repository_scanner(store, settings)
@@ -48,6 +55,8 @@ def render(store: SQLiteStore, settings: Settings) -> None:
         render_architecture(store, settings)
     with tab_health:
         render_repository_health(store, settings)
+    with tab_intelligence:
+        render_architecture_intelligence(store, settings)
     with tab_servers:
         render_mcp_servers(store, settings)
 
@@ -55,10 +64,12 @@ def render(store: SQLiteStore, settings: Settings) -> None:
 def _run_scan(service: RepositoryService, repository_path: str) -> ScanResult | None:
     """Scan a folder, showing a friendly error instead of raising."""
     try:
-        with st.spinner("Scanning repository, extracting dependencies and building the architecture inventory…"):
-            return service.scan_repository(repository_path.strip().strip('"'))
+        with st.spinner("Scanning repository, extracting dependencies, building the architecture inventory and scoring it…"):
+            return service.scan_repository(repository_path)
     except PermissionError:
         st.error("The application cannot access that folder.")
+    except (RepositoryNotFoundError, RepositoryPathError, NotADirectoryError) as exc:
+        st.error(str(exc))
     except (OSError, ValueError, RuntimeError) as exc:
         st.error(f"Could not scan the folder. {exc}")
     except sqlite3.Error:
@@ -72,7 +83,9 @@ def render_repository_scanner(store: SQLiteStore, settings: Settings) -> None:
     with st.form("repository_scanner"):
         repository_path = st.text_input(
             "Repository folder path",
-            placeholder=r"C:\path\to\repository",
+            placeholder=r"C:\path\to\repository  or  repository-name",
+            help="A full path, or just the folder name of a repository next to this app "
+            "or one scanned before (e.g. flask).",
         )
         submitted = st.form_submit_button("Scan Repository", type="primary")
 
@@ -107,11 +120,16 @@ def render_repository_scanner(store: SQLiteStore, settings: Settings) -> None:
 
     result = st.session_state.get(LAST_SCAN)
     if result is not None and result.repository_id == repository_id:
+        # A result kept in the browser session from before an upgrade may lack newer fields.
+        health_score = getattr(result, "health_score", None)
         st.success(
             f"Scan complete: {result.dependency_count:,} dependencies extracted from "
             f"{result.manifests_parsed} manifest file(s); {result.module_count:,} modules, "
             f"{result.relationship_count:,} relationships and {result.entry_point_count} entry point(s) "
-            "inventoried. See the Dependencies and Architecture tabs."
+            "inventoried"
+            + (f"; Architecture Health Score {health_score:g}/100 (grade {getattr(result, 'health_grade', '')})"
+               if health_score is not None else "")
+            + ". See the Dependencies, Architecture and Architecture Intelligence tabs."
         )
         if result.failed_manifests:
             st.warning(
@@ -422,6 +440,123 @@ def render_repository_health(store: SQLiteStore, settings: Settings) -> None:
         )
     else:
         st.caption("No orphaned modules.")
+
+
+# --------------------------------------------------------------------------- architecture intelligence
+
+
+def render_architecture_intelligence(store: SQLiteStore, settings: Settings) -> None:
+    """Show the stored Architecture Health Score, module scores, hubs and insights."""
+    repository_id = st.session_state.get(ACTIVE_REPOSITORY)
+    if repository_id is None:
+        st.info("Scan or select a repository in the Repository Scanner tab to see its architecture intelligence.")
+        return
+    service = RepositoryService(store)
+    try:
+        insights = service.get_architecture_insights(repository_id)
+        # Count the stored modules themselves (as Repository Health does), not the per-layer totals.
+        module_count = len(service.get_architecture_modules(repository_id))
+    except sqlite3.Error:
+        st.error("Could not load the architecture intelligence. See the application logs.")
+        return
+    if module_count == 0:
+        st.info("No architecture inventory for this repository yet. Use Rescan in the Repository Scanner tab.")
+        return
+
+    generate = st.button(
+        "Regenerate intelligence" if insights else "Generate intelligence",
+        help="Score the stored architecture inventory again (no rescan, no model call)",
+    )
+    if generate:
+        try:
+            service.generate_architecture_intelligence(repository_id)
+            insights = service.get_architecture_insights(repository_id)
+        except sqlite3.Error:
+            st.error("Could not save the architecture intelligence. See the application logs.")
+            return
+    if not insights:
+        st.info("No architecture intelligence stored for this repository yet. Use Generate intelligence.")
+        return
+
+    try:
+        scores = service.get_module_scores(repository_id, settings.architecture_intelligence.top_limit)
+    except sqlite3.Error:
+        st.error("Could not load the module scores. See the application logs.")
+        return
+    by_type: dict[str, list] = {}
+    for insight in insights:
+        by_type.setdefault(insight.insight_type, []).append(insight)
+    health = by_type.get(REPOSITORY_HEALTH, [None])[0]
+    hubs = by_type.get(DEPENDENCY_HUB, [])
+    referenced = by_type.get(MOST_REFERENCED, [])
+    orphans = by_type.get(ORPHANED_MODULE, [])
+
+    score_metric, hub_metric, high_metric, orphan_metric = st.columns(4)
+    if health is not None:
+        grade = health.title.rsplit("grade ", 1)[-1].rstrip(")")
+        score_metric.metric("Health Score", f"{health.score:g}/100", help=f"Grade {grade}")
+    hub_metric.metric("Dependency Hubs", f"{len(hubs):,}")
+    high_metric.metric("High Risk Hubs", f"{sum(h.severity == 'HIGH' for h in hubs):,}")
+    orphan_metric.metric("Orphaned Modules", f"{len(orphans):,}")
+    if health is not None:
+        (st.success if health.severity == "INFO" else st.warning)(f"**{health.title}.** {health.description}")
+        st.caption(f"Generated {health.created_at} UTC from the stored inventory.")
+
+    st.subheader("Dependency hubs")
+    if hubs:
+        st.dataframe(
+            pd.DataFrame([(h.severity, h.title, int(h.score), h.description) for h in hubs],
+                         columns=["Risk", "Hub", "Inbound", "Detail"]),
+            hide_index=True,
+        )
+    else:
+        st.caption("No module has an unusually high number of inbound relationships.")
+
+    st.subheader("Top modules by importance score")
+    if scores and scores[0].importance_score > 0:
+        ranked = pd.DataFrame(
+            [(s.module_name, s.layer_name, s.inbound_relationships, s.outbound_relationships, s.importance_score)
+             for s in scores if s.importance_score > 0],
+            columns=["Module", "Layer", "Inbound", "Outbound", "Importance Score"],
+        )
+        st.plotly_chart(px.bar(
+            ranked.iloc[::-1],  # highest at the top of a horizontal bar chart
+            y="Module",
+            x=["Inbound", "Outbound"],
+            orientation="h",
+            labels={"value": "Relationships", "variable": "Direction"},
+            title="Importance score = inbound + outbound relationships",
+        ))
+        st.dataframe(ranked, hide_index=True)
+    else:
+        st.caption("No module has any relationship.")
+
+    st.subheader("Most referenced modules")
+    if referenced:
+        st.dataframe(
+            pd.DataFrame([(r.title.split(": ", 1)[-1], int(r.score), r.description) for r in referenced],
+                         columns=["Module", "Inbound", "Detail"]),
+            hide_index=True,
+        )
+    else:
+        st.caption("No relationships point at any module.")
+
+    st.subheader("Orphaned modules")
+    if orphans:
+        st.dataframe(pd.DataFrame([o.title.split(": ", 1)[-1] for o in orphans], columns=["Path"]), hide_index=True)
+    else:
+        st.caption("No orphaned modules.")
+
+    st.subheader("All insights")
+    severity = st.selectbox("Severity", ["All", *SEVERITIES], key="intelligence_severity_filter")
+    st.dataframe(
+        pd.DataFrame(
+            [(i.severity, i.insight_type, i.title, i.score, i.description)
+             for i in insights if severity in ("All", i.severity)],
+            columns=["Severity", "Type", "Title", "Score", "Description"],
+        ),
+        hide_index=True,
+    )
 
 
 # --------------------------------------------------------------------------- MCP servers

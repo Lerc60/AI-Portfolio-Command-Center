@@ -30,6 +30,7 @@ PAGES: dict[str, str] = {
     "dashboard": "🧭 Dashboard",
     "research_factory": "🔬 Research Factory",
     "mcp_auditor": "🛡️ MCP Auditor",
+    "orchestrator": "🤝 AI Orchestrator",
     "rag_hub": "📚 RAG Knowledge Hub",
     "plex": "🎬 Plex Metadata Engine",
     "image_studio": "🎨 Image Studio",

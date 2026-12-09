@@ -1,0 +1,41 @@
+# Packaging for the headless MCP Auditor CLI (`mcp-auditor`), used by the CI quality gate.
+#
+#   pip install .            -> installs the `mcp-auditor` command (no Streamlit, no model clients)
+#   mcp-auditor audit . --max-repo-risk 75 --max-hotspot-score 40 --fail-on-cycles
+#
+# The Streamlit dashboard is not packaged: run it from the checkout with `pip install -r requirements.txt`
+# and `streamlit run app.py`. Only the modules the audit pipeline needs are included.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcp-auditor"
+version = "0.8.0"
+description = "Deterministic repository architecture audit and CI quality gate (AI Portfolio Command Center)."
+readme = "README.md"
+requires-python = ">=3.11"  # tomllib
+dependencies = [
+    "pydantic>=2.5",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+    "pandas>=2.0",
+    "jinja2>=3.1",
+    "packaging>=23.0",
+]
+
+[project.scripts]
+mcp-auditor = "projects.mcp_auditor.cli:main"
+
+[tool.setuptools]
+# Explicit list: core_kit and the MCP Auditor only (no Streamlit pages, agents, orchestrator or other projects).
+packages = ["core_kit", "projects", "projects.mcp_auditor", "mcp_auditor_data"]
+include-package-data = false
+
+[tool.setuptools.package-dir]
+# database/ is installed as the data-only package `mcp_auditor_data` so the CLI finds schema.sql when installed.
+mcp_auditor_data = "database"
+
+[tool.setuptools.package-data]
+mcp_auditor_data = ["schema.sql"]

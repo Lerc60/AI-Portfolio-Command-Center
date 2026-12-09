@@ -1,0 +1,121 @@
+# MCP Auditor quality gate (v0.8.0): composite GitHub Action.
+#
+# Installs the headless `mcp-auditor` CLI and audits a repository. It writes a Markdown report to the job summary,
+# even when the gate fails, then exits with the CLI's exit code: 0 pass, 1 threshold or cycle breach,
+# 2 configuration or execution error.
+#
+#   - uses: ./.github/actions/mcp-auditor-gate            # inside this repository
+#   - uses: <owner>/AI-Portfolio-Command-Center/.github/actions/mcp-auditor-gate@<ref>   # from another repository
+name: MCP Auditor quality gate
+description: Deterministic architecture audit with risk, hotspot and circular-dependency gates.
+author: AI Portfolio Command Center
+
+inputs:
+  target-path:
+    description: Path to the repository to audit.
+    required: false
+    default: "."
+  max-repo-risk:
+    description: Maximum allowed Repository Risk Score (0-100). Empty disables the gate.
+    required: false
+    default: "75.0"
+  max-hotspot-score:
+    description: >-
+      Maximum allowed raw hotspot score of any single module. Raw, because normalised scores are relative
+      (the top module is always 100). This repository's highest is about 25-28. Empty disables the gate.
+    required: false
+    default: "40.0"
+  fail-on-cycles:
+    description: Whether circular dependencies fail the gate ("true" or "false").
+    required: false
+    default: "true"
+  python-version:
+    description: Python version to provision with actions/setup-python. Empty uses the Python already on PATH.
+    required: false
+    default: "3.11"
+  install-source:
+    description: >-
+      pip install target for the mcp-auditor package. Empty installs from the repository that contains this
+      action (github.action_path/../..).
+    required: false
+    default: ""
+
+outputs:
+  exit-code:
+    description: Exit code of `mcp-auditor audit` (0 pass, 1 gate failed, 2 error).
+    value: ${{ steps.audit.outputs.exit-code }}
+  report-path:
+    description: Path of the generated Markdown audit report.
+    value: ${{ steps.audit.outputs.report-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      if: inputs.python-version != ''
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install mcp-auditor
+      shell: bash
+      env:
+        INSTALL_SOURCE: ${{ inputs.install-source }}
+      run: |
+        source="${INSTALL_SOURCE:-$GITHUB_ACTION_PATH/../..}"
+        python -m pip install --quiet "$source"
+        mcp-auditor --help > /dev/null
+
+    - name: Run mcp-auditor audit
+      id: audit
+      shell: bash
+      env:
+        TARGET_PATH: ${{ inputs.target-path }}
+        MAX_REPO_RISK: ${{ inputs.max-repo-risk }}
+        MAX_HOTSPOT_SCORE: ${{ inputs.max-hotspot-score }}
+        FAIL_ON_CYCLES: ${{ inputs.fail-on-cycles }}
+      run: |
+        report="$PWD/mcp-auditor-report.md"
+        args=(audit "$TARGET_PATH" --format markdown --output "$report")
+        if [ -n "$MAX_REPO_RISK" ]; then args+=(--max-repo-risk "$MAX_REPO_RISK"); fi
+        if [ -n "$MAX_HOTSPOT_SCORE" ]; then args+=(--max-hotspot-score "$MAX_HOTSPOT_SCORE"); fi
+        case "$(printf '%s' "$FAIL_ON_CYCLES" | tr '[:upper:]' '[:lower:]')" in
+          true) args+=(--fail-on-cycles) ;;
+          false) ;;
+          *) echo "::error::fail-on-cycles must be \"true\" or \"false\", got \"$FAIL_ON_CYCLES\""
+             echo "exit-code=2" >> "$GITHUB_OUTPUT"; echo "report-path=" >> "$GITHUB_OUTPUT"; exit 0 ;;
+        esac
+        set +e
+        mcp-auditor "${args[@]}"
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "report-path=$report" >> "$GITHUB_OUTPUT"
+
+    - name: Publish report to the job summary
+      if: always()
+      shell: bash
+      env:
+        REPORT_PATH: ${{ steps.audit.outputs.report-path }}
+        EXIT_CODE: ${{ steps.audit.outputs.exit-code }}
+      run: |
+        if [ -n "$REPORT_PATH" ] && [ -f "$REPORT_PATH" ]; then
+          cat "$REPORT_PATH" >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "## MCP Auditor quality gate: ⚠️ ERROR (exit code ${EXIT_CODE:-2})" >> "$GITHUB_STEP_SUMMARY"
+          echo "The audit did not produce a report. See the step log for the error." >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Propagate the audit exit code
+      if: always()
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.audit.outputs.exit-code }}
+      run: |
+        code="${EXIT_CODE:-2}"
+        case "$code" in
+          0) echo "MCP Auditor quality gate passed." ;;
+          1) echo "::error::MCP Auditor quality gate failed: a threshold or the cycle check was breached." ;;
+          *) echo "::error::MCP Auditor could not run (exit code $code)." ;;
+        esac
+        exit "$code"

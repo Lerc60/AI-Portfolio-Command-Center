@@ -1,0 +1,42 @@
+# Blocks pull requests to main whose architecture breaches the MCP Auditor quality gate.
+name: MCP Auditor quality gate
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality-gate:
+    name: Architecture quality gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run MCP Auditor quality gate
+        id: gate
+        uses: ./.github/actions/mcp-auditor-gate
+        with:
+          target-path: "."
+          # This repository scores about 80.6 (Repository Risk is the mean of the top-10 hotspot scores);
+          # 85.0 keeps the gate green today and blocks a clear rise. The action's default is 75.0.
+          max-repo-risk: "85.0"
+          max-hotspot-score: "40.0"
+          fail-on-cycles: "true"
+
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-auditor-report
+          path: mcp-auditor-report.md
+          if-no-files-found: warn

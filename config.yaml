@@ -3,7 +3,7 @@
 
 app:
   name: AI Portfolio Command Center
-  version: 0.7.0
+  version: 0.8.0
   environment: development
 
 llm:
@@ -109,6 +109,14 @@ hotspots:
 exports:
   subdirectory: exports        # outputs/exports/<id>-<repository-slug>/
   hotspot_graph_limit: 10      # refactoring targets drawn in hotspots.mmd
+
+# AI Orchestrator v0.1: AI recommends -> human approves -> human runs the prompt. No automatic execution.
+orchestrator:
+  docs_dir: docs/project          # AGENTS.md (agent profiles), STATE/HANDOFF/CURRENT_SPRINT, governance files
+  default_agent: Claude           # when no agent lists the task type as a role
+  default_approver: ""            # pre-filled approver name
+  context_file_limit: 8
+  prompt_char_limit: 12000        # characters of each project doc embedded in a prompt
 
 features:
   research_factory: true

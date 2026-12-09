@@ -222,7 +222,6 @@ def test_scan_then_export(store: SQLiteStore, tmp_path: Path) -> None:
 
 def test_export_settings_load_from_config() -> None:
     settings = get_settings()
-    assert settings.app.version == "0.7.0"
     assert (settings.exports.subdirectory, settings.exports.hotspot_graph_limit) == ("exports", 10)
 
 

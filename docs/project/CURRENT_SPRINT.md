@@ -1,55 +1,60 @@
-# Current Sprint: Sprint 6, Report Exporter: Markdown / JSON / Mermaid (v0.7.0)
+# Current Sprint: AI Orchestrator v0.1, Phase 1 MVP (Human-Governed AI Orchestration)
 
-_Status as of 2026-12-08: **implementation complete, awaiting Windows test run and commit.** Sprint 5 (234 tests passing) is still uncommitted underneath it._
+_Status as of 2026-12-08: **implementation complete, awaiting Windows test run and commit.** MCP Auditor v0.7.0 is committed and unchanged._
 
-## Brief
-> Sprint 6: Markdown Export, JSON Export, Mermaid Export, `report_exporter.py`
+## Also in progress: MCP Auditor Sprint 7 (v0.8.0)
 
-The user confirmed this was the full brief. These assumptions were stated before building:
-- Two Mermaid diagrams: a layer diagram and a hotspot module graph.
-- An Exports tab, `RepositoryService` methods and `outputs/exports/`.
-- Built on top of the uncommitted Sprint 5.
+- **TASK-001** (headless CLI), **TASK-002** (CLI tests) and **TASK-003** (GitHub Action and workflow) are written; see `docs/integration/CLI_QUALITY_GATE_v0.8.0.md`.
+- **To close:**
+  1. Run `.venv\Scripts\python -m pytest -q` (expect 362 passed, 5 skipped).
+  2. Commit.
+  3. Open a pull request to `main` to see the first real Actions run.
+- **Still open:** TASK-004 (validation), TASK-005 (release notes and CLI guide) and TASK-006 (architecture review).
+
+## Goal
+Build the governance layer and routing framework for orchestrating Claude, Gemini, ChatGPT, Copilot and local LM Studio / Ollama models:
+
+```
+task classification → agent recommendation → human approval → prompt generation → execution (by hand) → decision logging
+```
+
+Principle: **AI recommends → human approves → AI executes.** In v0.1 the human runs the prompt; nothing executes automatically.
 
 ## Scope delivered
 | Brief item | Delivered as |
 |---|---|
-| `report_exporter.py` | `projects/mcp_auditor/report_exporter.py`: the `ReportExporter` class, pure renderers and `ExportResult` |
-| Markdown export | `audit.md`: Summary, Dependencies, Architecture, Repository Health, Architecture Intelligence, Hotspots; both diagrams embedded |
-| JSON export | `audit.json`: `schema_version` 1; every stored finding, including all modules and relationships |
-| Mermaid export | `layers.mmd` (layers and cross-layer dependency counts) and `hotspots.mmd` (top-10 targets and their dependencies, coloured by risk) |
-| Access | Exports tab (format choice, Export, downloads, Mermaid previews) and `export_repository()`, `export_markdown()`, `export_json()`, `export_mermaid()` |
-| Tests | `tests/test_report_exporter.py` (21) |
-| Report | `docs/integration/REPORT_EXPORTER_v0.7.0.md` |
-| Config and version | `config.yaml` → `exports`; v0.7.0 |
+| `src/orchestrator/` models, registry, classifier, governance, prompt_generator, `__init__` | Done, plus `src/__init__.py` |
+| Models: AgentProfile, RoutingRecommendation, ApprovalTask, DecisionRecord, TaskStatus, TaskType | `models.py`, plus PromptPackage |
+| Registry parses AGENTS.md (Claude, Gemini, ChatGPT, Copilot, Local Models) | `## Agent Profiles` section appended to `AGENTS.md` |
+| `classify_request`, `recommend_agent`, `generate_confidence_score`, `suggest_context_files` | Deterministic keyword rules; LLM hook placeholder only |
+| Statuses PENDING_APPROVAL … ARCHIVED | Enforced transitions; each step is a human decision |
+| APPROVAL_QUEUE.md, ACTIVE_TASKS.md, DECISIONS.md | `docs/project/`; the brief's fields (the queue adds Task Type and Assigned Agent) |
+| Claude / Gemini / ChatGPT / Copilot prompt generators | Plus local models and a dispatcher |
+| Orchestrator page with all the brief's sections and buttons | `streamlit_pages/orchestrator.py`, in the sidebar |
+| Five test files | 77 tests |
 
-## Status
-| Check | Status |
-|---|---|
-| Exports write all formats to `outputs/exports/<id>-<slug>/` | ✅ tested; run on a copy of the live database for both repositories |
-| Exports are read-only and deterministic apart from the timestamp | ✅ tested |
-| Missing analyses are exported as empty, with a warning | ✅ tested |
-| Exports tab works | ⏳ verified with a Streamlit stand-in; `AppTest` run pending on Windows |
-| Mermaid renders | ⏳ grammar checked by hand; open `audit.md` in VS Code or GitHub to view |
-| All tests pass | ⏳ expected **255 passed** on Windows (224 non-UI tests pass in the cloud workspace) |
+## Acceptance criteria
+| # | Criterion | Status |
+|---|---|---|
+| 1–9 | Request → classify → recommend → context → prompt → queue → approve/reject → active → decision | ✅ tested in the engine; page flow checked with a Streamlit stand-in |
+| 10 | All tests pass | ⏳ expected **333 passed** on Windows (298 non-UI tests pass in the cloud workspace) |
+| 11 | No MCP Auditor functionality modified | ✅ MCP Auditor files byte-identical; import test |
 
-## To close Sprints 5 and 6
-1. Restart Streamlit fully.
-2. Run `.venv\Scripts\python -m pytest -q`. Expect 255 passed.
-3. Run `python scripts/backup.py`, then `python scripts/update.py`, so that `0004` and `0005` are recorded.
-4. Rescan `flask`, so its hotspots are stored in the live database.
-5. In the Exports tab, export both repositories and open `audit.md` to check that the diagrams render.
-6. Commit. Either:
-   - one commit, e.g. `Sprints 5-6 - Hotspot Analyzer v0.6.0 and Report Exporter v0.7.0`, or
-   - separate commits with `git add -p` (the sprints share several files).
-7. Update `STATE.md`: last commit and test count.
+## To close the sprint
+1. Run `.venv\Scripts\python -m pytest -q`. Expect 333 passed.
+2. Open **🤝 AI Orchestrator**, classify a real request, submit it, then approve and activate it.
+3. Review the agent profiles in `docs/project/AGENTS.md` and change any roles you disagree with.
+4. Commit, e.g. `AI Orchestrator v0.1 - Phase 1 MVP`.
+5. Update `STATE.md` with the commit and test count.
 
-## Out of scope
-- A CLI.
-- PDF or HTML export.
-- Export history.
-- A `generated_reports` table.
-- Scheduled or automated exports.
-- A policy engine, GraphRAG and Portfolio Mesh.
+## Stop condition and non-goals
+Stop when the governance files exist, the page exists, and classification, prompt generation, the approval workflow and the tests all work.
 
-## Next sprint
-Not defined. Sprint 7 scope must come from the user.
+**Do not begin v0.2.** Out of scope:
+- LM Studio or Ollama execution;
+- LangGraph, CrewAI or AutoGen;
+- an MCP server;
+- embeddings or semantic routing;
+- agent-to-agent handoffs;
+- automatic execution;
+- multi-step pipelines.

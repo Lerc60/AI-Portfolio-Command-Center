@@ -60,3 +60,50 @@ _Conventions for engineers and AI coding agents working in this repository. Thes
 - [ ] The integration report is written, including deviations and limitations.
 - [ ] `docs/project/STATE.md`, `CURRENT_SPRINT.md` and `HANDOFF.md` are updated.
 - [ ] The user has committed the work. Agents do not commit unless asked.
+
+## Agent Profiles
+
+_Read by the AI Orchestrator (`src/orchestrator/registry.py`) to recommend an agent for each request._
+
+**How routing works:**
+- The parser reads exactly two routing fields per agent: **Primary Role** and **Secondary Role**. Each holds **one** task type from this list: Implementation, Architecture, Research, Documentation, Validation, Roadmap, Bug Fix, Refactoring, Unknown. Never list several task types in one field: that raises `RegistryError`, and the Orchestrator page stops with an error.
+- A request goes to the first agent whose **Primary Role** matches its task type, then to the first whose **Secondary Role** matches. Otherwise it goes to `orchestrator.default_agent` in `config.yaml` (Claude). That is how Claude also receives **Bug Fix** and **Refactoring**: no other agent lists them, so they fall back to Claude, at reduced confidence (×0.75).
+- **Routing Roles** and **Keywords** are documentation only in v0.1. The parser ignores them, and the classifier uses its own per-task-type keyword rules (`KEYWORDS` in `src/orchestrator/classifier.py`).
+- Keep the field names; edit the values. Strengths are separated by `;`, context sources by `,`.
+- **Local Models are deactivated in v0.1:** no profile is listed, so the Orchestrator never recommends them.
+
+### Claude
+- **Primary Role:** Implementation
+- **Secondary Role:** Architecture
+- **Routing Roles:** Implementation; Architecture; Refactoring; Bug Fix
+- **Keywords:** `implement`, `build`, `create module`, `architect`, `refactor`, `bug fix`, `fix bug`, `repair`, `patch`, `decouple`, `scaffold`, `unit tests`, `test suite`
+- **Strengths:** multi-file implementation; architecture design; refactoring; root-cause bug fixing with regression tests
+- **Invocation Mode:** Manual: paste the prompt into Claude (app or Claude Code)
+- **Context Sources:** docs/project/STATE.md, docs/project/HANDOFF.md, docs/project/CURRENT_SPRINT.md, docs/project/AGENTS.md, repository files
+
+### Gemini
+- **Primary Role:** Research
+- **Secondary Role:** Roadmap
+- **Routing Roles:** Research; Product Planning; Roadmaps (R&D)
+- **Keywords:** `research`, `compare`, `evaluate`, `benchmark`, `analyze`, `roadmap`, `product plan`, `milestone`, `strategy`, `trade-off`, `routing rules`, `handoff contract`, `post-mortem`
+- **Strengths:** research and comparison; product planning; roadmaps and trade-off analysis
+- **Invocation Mode:** Manual: paste the prompt into Gemini
+- **Context Sources:** docs/project/STATE.md, docs/project/HANDOFF.md, docs/project/CURRENT_SPRINT.md, docs/research/
+
+### ChatGPT
+- **Primary Role:** Documentation
+- **Secondary Role:** none
+- **Routing Roles:** Documentation; Portfolio Assets; Release Notes
+- **Keywords:** `document`, `documentation`, `readme`, `release notes`, `changelog`, `case study`, `portfolio`, `summary`, `guide`, `write copy`, `template`, `narrative`
+- **Strengths:** documentation; portfolio assets and case studies; release notes and changelogs
+- **Invocation Mode:** Manual: paste the prompt into ChatGPT
+- **Context Sources:** docs/project/STATE.md, docs/project/HANDOFF.md, docs/project/CURRENT_SPRINT.md, docs/
+
+### Copilot
+- **Primary Role:** Validation
+- **Secondary Role:** Architecture
+- **Routing Roles:** Validation; Integration; Architecture Review; Workflow Planning
+- **Keywords:** `validate`, `verify`, `run tests`, `pytest`, `regression check`, `integrate`, `wire into`, `update imports`, `streamlit navigation`, `architecture review`, `workflow planning`, `plan sprint`, `resolve conflict`
+- **Strengths:** validation and test runs; integration and wiring in the editor; architecture review; workflow planning
+- **Invocation Mode:** Manual: paste the prompt into Copilot Chat in VS Code
+- **Context Sources:** open editor files, docs/project/AGENTS.md, docs/project/CURRENT_SPRINT.md

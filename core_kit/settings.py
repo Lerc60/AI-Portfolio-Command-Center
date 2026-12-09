@@ -22,7 +22,7 @@ class AppConfig(BaseModel):
     """General application metadata."""
 
     name: str = "AI Portfolio Command Center"
-    version: str = "0.7.0"
+    version: str = "0.8.0"
     environment: str = "development"
 
 
@@ -199,6 +199,16 @@ class ExportsConfig(BaseModel):
     hotspot_graph_limit: int = 10   # refactoring targets drawn in hotspots.mmd
 
 
+class OrchestratorConfig(BaseModel):
+    """AI Orchestrator v0.1: human-governed routing of tasks to AI agents (no execution)."""
+
+    docs_dir: str = "docs/project"        # AGENTS.md, STATE.md, … and the three governance files
+    default_agent: str = "Claude"         # used when no agent lists the task type as a role
+    default_approver: str = ""            # pre-filled approver name on the Orchestrator page
+    context_file_limit: int = 8           # suggested context files per request
+    prompt_char_limit: int = 12_000       # characters of each embedded project doc
+
+
 class Settings(BaseModel):
     """Root settings object."""
 
@@ -215,6 +225,7 @@ class Settings(BaseModel):
     )
     hotspots: HotspotConfig = Field(default_factory=HotspotConfig)
     exports: ExportsConfig = Field(default_factory=ExportsConfig)
+    orchestrator: OrchestratorConfig = Field(default_factory=OrchestratorConfig)
     features: dict[str, bool] = Field(default_factory=dict)
 
     def resolve(self, relative: str | Path) -> Path:

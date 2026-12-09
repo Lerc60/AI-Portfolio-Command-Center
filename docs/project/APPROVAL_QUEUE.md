@@ -1,0 +1,10 @@
+# Approval Queue
+
+_Managed by the AI Orchestrator (`src/orchestrator/governance.py`). Every request the orchestrator classifies waits here for a human decision. Keep the table format if you edit by hand._
+
+| Task ID | Request | Task Type | Recommended Agent | Assigned Agent | Confidence | Reason | Suggested Context Files | Status | Created Date |
+|---|---|---|---|---|---|---|---|---|---|
+| T-0001 | Research MCP integration | Research | Gemini | Gemini | 0.60 | Classified as Research (matched 'research'). Recommended Gemini: its primary role is Research. | docs/project/STATE.md, docs/project/HANDOFF.md, docs/project/CURRENT_SPRINT.md, docs/research/feature_gap_analysis_roadmap_for_mcp_auditor.md, docs/research/Using COMPETITOR_ANALYSIS.md, __Design the top 20....md, streamlit_pages/research_factory.py | ARCHIVED | 2026-12-08 20:47 |
+| T-0002 | Write README | Documentation | ChatGPT | ChatGPT | 0.60 | Classified as Documentation (matched 'readme'). Recommended ChatGPT: its primary role is Documentation. | docs/project/STATE.md, docs/project/HANDOFF.md, docs/project/CURRENT_SPRINT.md, docs/project/AGENTS.md, projects/mcp_auditor/README.md | ARCHIVED | 2026-12-08 20:48 |
+| T-0003 | Review architecture | Validation | Copilot | Copilot | 0.55 | Classified as Validation (matched 'review'). Recommended Copilot: its primary role is Validation. | docs/project/STATE.md, docs/project/HANDOFF.md, docs/project/CURRENT_SPRINT.md, docs/project/AGENTS.md, docs/integration/ARCHITECTURE_INTELLIGENCE.md, docs/integration/ARCHITECTURE_INTELLIGENCE_v0.5.0.md, docs/integration/ARCHITECTURE_INVENTORY_v0.4.0.md, projects/mcp_auditor/architecture_intelligence.py | ARCHIVED | 2026-12-08 20:49 |
+| T-0004 | Implement CLI | Implementation | Claude | Claude | 0.60 | Classified as Implementation (matched 'implement'). Recommended Claude: its primary role is Implementation. | docs/project/STATE.md, docs/project/HANDOFF.md, docs/project/CURRENT_SPRINT.md, docs/project/AGENTS.md | ARCHIVED | 2026-12-08 20:50 |

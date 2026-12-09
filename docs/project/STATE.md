@@ -1,16 +1,20 @@
-# MCP Auditor: Project State
+# Project State: AI Portfolio Command Center
 
-_Snapshot: 2026-12-08, end of Sprint 6. Update this file at the end of every sprint._
+_Snapshot: 2026-12-08, end of AI Orchestrator v0.1. Update this file at the end of every sprint._
+
+Two subsystems:
+- **MCP Auditor v0.7.0** (stable; deterministic repository intelligence). Most of this file describes it.
+- **AI Orchestrator v0.1** (new; human-governed routing of tasks to AI agents). See the section near the end of this file.
 
 ## At a glance
 
 | | |
 |---|---|
-| Product | AI Portfolio Command Center: **MCP Auditor** module |
-| Version | **v0.7.0** (`config.yaml` → `app.version`, `core_kit/settings.py` → `AppConfig.version`) |
+| Product | AI Portfolio Command Center: **MCP Auditor** module (stable) + **AI Orchestrator** (v0.1) |
+| Version | **v0.8.0** (`config.yaml` → `app.version`, `core_kit/settings.py` → `AppConfig.version`, `pyproject.toml`) |
 | Phase | Repository Intelligence |
-| Last commit | `f3ebe6c` Sprint 4 - Architecture Intelligence v0.5.0 |
-| Uncommitted | Sprint 5 (Hotspot Analyzer, v0.6.0), Sprint 5.5 (`docs/project/`) and Sprint 6 (Report Exporter, v0.7.0): see `CURRENT_SPRINT.md` |
+| Last commit | `9af9f28` Repository Intelligence release v0.7.0 (Sprints 5, 5.5, 6) |
+| Uncommitted | AI Orchestrator v0.1 and MCP Auditor Sprint 7 (v0.8.0 CLI and quality gate): see `CURRENT_SPRINT.md` |
 | Project root | `C:\Users\andre\OneDrive\Documents\Projects\AI-Portfolio-Command-Center` |
 | Database | `database\app.db` (SQLite, gitignored) |
 | Dashboard | `streamlit_pages\mcp_auditor.py` (Streamlit, run through `app.py`) |
@@ -26,9 +30,11 @@ _Snapshot: 2026-12-08, end of Sprint 6. Update this file at the end of every spr
 | 3+ | (in v0.4.0 commit) | Repository Health: on-demand connectivity, layer violations, cycles, orphans | `docs/integration/ARCHITECTURE_INTELLIGENCE.md` | ✅ committed |
 | 4 | v0.5.0 | Architecture Intelligence: importance scores, dependency hubs, health score, insights | `docs/integration/ARCHITECTURE_INTELLIGENCE_v0.5.0.md` | ✅ committed |
 | 4 fix | v0.5.0 | Scan by repository name; stale-session crash; intelligence-tab guard | Bug-fix section of the v0.5.0 report | ✅ committed |
-| 5 | v0.6.0 | Hotspot Analyzer: Ca/Ce, instability, hotspot score, repository risk, report | `docs/integration/HOTSPOT_ANALYZER_v0.6.0.md` | ✅ 234 tests pass on Windows (user); ⏳ not committed |
-| 5.5 | n/a | Project docs: STATE, HANDOFF, CURRENT_SPRINT, AGENTS | `docs/project/` | ⏳ not committed |
-| 6 | v0.7.0 | Report Exporter: Markdown, JSON and Mermaid exports | `docs/integration/REPORT_EXPORTER_v0.7.0.md` | ⏳ written, not committed |
+| 5 | v0.6.0 | Hotspot Analyzer: Ca/Ce, instability, hotspot score, repository risk, report | `docs/integration/HOTSPOT_ANALYZER_v0.6.0.md` | ✅ committed (`9af9f28`) |
+| 5.5 | n/a | Project docs: STATE, HANDOFF, CURRENT_SPRINT, AGENTS | `docs/project/` | ✅ committed (`9af9f28`) |
+| 6 | v0.7.0 | Report Exporter: Markdown, JSON and Mermaid exports | `docs/integration/REPORT_EXPORTER_v0.7.0.md` | ✅ committed (`9af9f28`); 255 tests pass (user) |
+| Orch 0.1 | orchestrator 0.1.0 | AI Orchestrator Phase 1 MVP: classify, recommend, approve, prompt, log decisions | `docs/integration/AI_ORCHESTRATOR_v0.1.md` | ⏳ written, not committed |
+| 7 | v0.8.0 | Headless `mcp-auditor` CLI, `pyproject.toml`, composite GitHub Action and PR workflow (TASK-001/002/003) | `docs/integration/CLI_QUALITY_GATE_v0.8.0.md` | ⏳ written, not committed |
 
 ## Pipeline
 
@@ -118,8 +124,11 @@ From the live database or a copy of it.
 | End of Sprint 4 (confirmed on Windows by the user) | 190 passed |
 | End of Sprint 5 (confirmed on Windows by the user) | 234 passed |
 | Sprint 6 adds | 21 tests (`tests/test_report_exporter.py`) |
-| Expected after Sprint 6 | **255 passed**: not yet confirmed on Windows |
-| Cloud workspace (no Streamlit/Plotly) | 224 non-UI tests pass; 13 Streamlit page tests can only run on Windows |
+| End of Sprint 6 (confirmed on Windows by the user) | 255 passed |
+| AI Orchestrator v0.1 adds | 77 tests plus 1 smoke-test case |
+| Expected after Orchestrator v0.1 | **333 passed**: not yet confirmed on Windows |
+| Expected after Sprint 7 | **362 passed, 5 skipped** (the 5 bash-based action tests run on Linux and CI only) |
+| Cloud workspace (no Streamlit/Plotly) | 298 non-UI tests pass; 16 Streamlit page tests and the app smoke test run only on Windows |
 
 ## Documentation inventory
 
@@ -132,6 +141,31 @@ From the live database or a copy of it.
 | `docs/roadmap/NEXT_10_SPRINTS.md`, `docs/roadmap/MCP_AUDITOR_RELEASE_PLAN.md` | **Missing**: `docs/roadmap/` does not exist |
 | `docs/integration/*` | Present for every sprint (see the history table) |
 | `docs/project/*` | This set: STATE, HANDOFF, CURRENT_SPRINT, AGENTS |
+
+## Headless CLI and CI gate (v0.8.0)
+
+- `mcp-auditor audit PATH` (`projects/mcp_auditor/cli.py`) runs the full pipeline in a temporary database. Exit codes: 0 pass, 1 gate failed, 2 error.
+- Gates: `--max-repo-risk`, `--max-hotspot-score` (the **raw** hotspot score) and `--fail-on-cycles`.
+- `pip install .` installs the command without Streamlit (`pyproject.toml`).
+- `.github/workflows/mcp-auditor-gate.yml` gates pull requests to `main` at risk 85 / raw hotspot 40 / no cycles.
+- This repository currently scores: risk **80.6**, raw hotspot **27.6** (`repository_service`), **0** cycles.
+
+## AI Orchestrator (v0.1, `src/orchestrator/`)
+
+Principle: AI recommends → human approves → the human runs the prompt. The orchestrator never calls an agent.
+
+| Part | File | Role |
+|---|---|---|
+| Models | `models.py` | TaskType (9), TaskStatus (6), AgentProfile, RoutingRecommendation, ApprovalTask, DecisionRecord, PromptPackage |
+| Registry | `registry.py` | Agents parsed from `docs/project/AGENTS.md` → `## Agent Profiles` (Claude, Gemini, ChatGPT, Copilot, Local Models) |
+| Classifier | `classifier.py` | Keyword task type, role-based agent, confidence 0.05–0.95, suggested context files |
+| Governance | `governance.py` | PENDING_APPROVAL → APPROVED/REJECTED → ACTIVE → COMPLETED → ARCHIVED; every step is a human decision |
+| Prompts | `prompt_generator.py` | Prompt packages embedding STATE, HANDOFF and CURRENT_SPRINT; one layout per agent |
+| Page | `streamlit_pages/orchestrator.py` | Sidebar "🤝 AI Orchestrator" |
+| Store | `docs/project/APPROVAL_QUEUE.md`, `ACTIVE_TASKS.md`, `DECISIONS.md` | Markdown tables; no database tables |
+| Config | `config.yaml` → `orchestrator` | docs folder, default agent, default approver, context and prompt limits |
+
+**Because prompts embed STATE, HANDOFF and CURRENT_SPRINT, keeping these three files current is now part of every sprint.**
 
 ## Known limitations
 

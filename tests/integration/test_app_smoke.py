@@ -7,7 +7,8 @@ pytest.importorskip("streamlit.testing.v1")
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 APP = str(Path(__file__).resolve().parents[2] / "app.py")
-PAGES = ["dashboard", "research_factory", "mcp_auditor", "rag_hub", "plex", "image_studio", "analytics", "settings"]
+PAGES = ["dashboard", "research_factory", "mcp_auditor", "orchestrator", "rag_hub", "plex", "image_studio", "analytics",
+         "settings"]
 
 
 @pytest.mark.parametrize("page", PAGES)

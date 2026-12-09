@@ -22,7 +22,7 @@ class AppConfig(BaseModel):
     """General application metadata."""
 
     name: str = "AI Portfolio Command Center"
-    version: str = "0.5.0"
+    version: str = "0.7.0"
     environment: str = "development"
 
 
@@ -163,6 +163,42 @@ class ArchitectureIntelligenceConfig(BaseModel):
     )
 
 
+class HotspotWeightsConfig(BaseModel):
+    """Weights of the raw hotspot score (Sprint 5 brief)."""
+
+    importance: float = 0.40
+    instability: float = 30
+    efferent: float = 0.20
+    afferent: float = 0.10
+
+
+class HotspotConfig(BaseModel):
+    """Deterministic thresholds of the MCP Auditor Hotspot Analyzer.
+
+    raw = importance*w.importance + instability*w.instability*damping + Ce*w.efferent + Ca*w.afferent
+    where damping = Ca / (Ca + 1) when ``weight_instability_by_dependents`` is on (default),
+    else 1 (the brief's literal formula). Scores are normalised to the repository's top raw score.
+    """
+
+    top_limit: int = 10
+    weights: HotspotWeightsConfig = Field(default_factory=HotspotWeightsConfig)
+    weight_instability_by_dependents: bool = True
+    include_external_efferent: bool = False   # count depends_on packages in Ce
+    exclude_layers: list[str] = Field(default_factory=lambda: ["Tests"])
+    code_only: bool = True                    # only Python / JavaScript / TypeScript / React modules
+    # Highest score of each risk level; anything above the last is CRITICAL.
+    risk_thresholds: dict[str, float] = Field(
+        default_factory=lambda: {"LOW": 25, "MEDIUM": 50, "HIGH": 75}
+    )
+
+
+class ExportsConfig(BaseModel):
+    """MCP Auditor Report Exporter (Markdown, JSON, Mermaid)."""
+
+    subdirectory: str = "exports"   # under paths.outputs; one <id>-<repository-slug> folder per repository
+    hotspot_graph_limit: int = 10   # refactoring targets drawn in hotspots.mmd
+
+
 class Settings(BaseModel):
     """Root settings object."""
 
@@ -177,6 +213,8 @@ class Settings(BaseModel):
     architecture_intelligence: ArchitectureIntelligenceConfig = Field(
         default_factory=ArchitectureIntelligenceConfig
     )
+    hotspots: HotspotConfig = Field(default_factory=HotspotConfig)
+    exports: ExportsConfig = Field(default_factory=ExportsConfig)
     features: dict[str, bool] = Field(default_factory=dict)
 
     def resolve(self, relative: str | Path) -> Path:

@@ -3,8 +3,8 @@
 A scan indexes file metadata (Repository Scanner), extracts declared
 dependencies from the indexed manifests (Dependency Analyzer), then builds the
 architecture inventory of the indexed files (Architecture Inventory Engine),
-and finally scores the inventory and stores its insights (Architecture
-Intelligence).
+scores the inventory and stores its insights (Architecture Intelligence), and
+finally ranks coupling hotspots and the repository risk (Hotspot Analyzer).
 """
 from __future__ import annotations
 
@@ -29,6 +29,9 @@ from projects.mcp_auditor.intelligence_models import (
     ArchitectureInsight, ArchitectureIntelligenceResult, ModuleScore,
 )
 from projects.mcp_auditor.dependency_analyzer import DependencyAnalyzer
+from projects.mcp_auditor.hotspot_analyzer import HotspotAnalyzer
+from projects.mcp_auditor.hotspot_models import HotspotAnalysis
+from projects.mcp_auditor.report_exporter import FORMATS, ExportResult, ReportExporter
 from projects.mcp_auditor.repository_scanner import RepositoryFile, discover_files, resolve_repository_path
 
 log = get_logger(__name__)
@@ -48,6 +51,9 @@ class ScanResult(BaseModel):
     health_score: float | None = None
     health_grade: str = ""
     insight_count: int = 0
+    repository_risk_score: float | None = None
+    repository_risk_level: str = ""
+    top_hotspot: str = ""
 
 
 class RepositoryRecord(BaseModel):
@@ -124,8 +130,9 @@ class RepositoryService:
         repository name (see :meth:`resolve_repository_path`).
 
         The file snapshot and scan history row are committed in one transaction.
-        Dependency extraction, the architecture inventory and the architecture
-        intelligence each replace their own snapshot in a further transaction.
+        Dependency extraction, the architecture inventory, the architecture
+        intelligence and the hotspot analysis each replace their own snapshot
+        in a further transaction.
         """
         scan = discover_files(self.resolve_repository_path(repository_path))
         root = os.path.normcase(str(scan.root))
@@ -158,6 +165,7 @@ class RepositoryService:
         dependencies = DependencyAnalyzer(self.store).scan_dependencies(repository_id)
         inventory = self.build_architecture_inventory(repository_id)
         intelligence = self.generate_architecture_intelligence(repository_id)
+        hotspots = self.run_hotspot_analysis(repository_id)
         return ScanResult(
             repository_id=repository_id,
             skipped_entries=scan.skipped_entries,
@@ -170,6 +178,9 @@ class RepositoryService:
             health_score=intelligence.health.score,
             health_grade=intelligence.health.grade,
             insight_count=len(intelligence.insights),
+            repository_risk_score=hotspots.repository_risk.overall_risk_score,
+            repository_risk_level=hotspots.repository_risk.risk_level,
+            top_hotspot=hotspots.repository_risk.top_hotspot,
         )
 
     # ------------------------------------------------------------------ architecture inventory
@@ -221,6 +232,38 @@ class RepositoryService:
     ) -> list[ArchitectureInsight]:
         """Stored architecture insights, optionally of one type."""
         return ArchitectureIntelligence(self.store).get_insights(repository_id, insight_type)
+
+    # ------------------------------------------------------------------ hotspot analysis
+    def run_hotspot_analysis(self, repository_id: int) -> HotspotAnalysis:
+        """Rank coupling hotspots of the stored inventory and replace the repository's hotspot rows."""
+        return HotspotAnalyzer(self.store).run_analysis(repository_id)
+
+    def get_hotspot_analysis(self, repository_id: int) -> HotspotAnalysis | None:
+        """The stored hotspot analysis with its rankings, or None when none has run."""
+        return HotspotAnalyzer(self.store).load_analysis(repository_id)
+
+    def write_hotspot_report(self, repository_id: int, output_dir: Path | None = None) -> Path:
+        """Write ``hotspot_report.md`` (default: ``outputs/reports``) and return its path."""
+        return HotspotAnalyzer(self.store).write_report(repository_id, output_dir)
+
+    # ------------------------------------------------------------------ exports
+    def export_repository(
+        self, repository_id: int, formats: tuple[str, ...] | list[str] = FORMATS, output_dir: Path | None = None
+    ) -> ExportResult:
+        """Write Markdown, JSON and/or Mermaid exports (default: ``outputs/exports/<id>-<slug>/``)."""
+        return ReportExporter(self.store).export(repository_id, formats, output_dir)
+
+    def export_markdown(self, repository_id: int, output_dir: Path | None = None) -> Path:
+        """Write ``audit.md`` and return its path."""
+        return self.export_repository(repository_id, ["markdown"], output_dir).files["markdown"][0]
+
+    def export_json(self, repository_id: int, output_dir: Path | None = None) -> Path:
+        """Write ``audit.json`` and return its path."""
+        return self.export_repository(repository_id, ["json"], output_dir).files["json"][0]
+
+    def export_mermaid(self, repository_id: int, output_dir: Path | None = None) -> list[Path]:
+        """Write ``layers.mmd`` and ``hotspots.mmd`` and return their paths."""
+        return self.export_repository(repository_id, ["mermaid"], output_dir).files["mermaid"]
 
     def list_repositories(self) -> list[RepositoryRecord]:
         """Scanned repositories, most recently scanned first."""

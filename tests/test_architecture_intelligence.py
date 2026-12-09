@@ -480,9 +480,7 @@ def test_migration_matches_schema() -> None:
 
 
 def test_intelligence_settings_load_from_config() -> None:
-    settings = get_settings()
-    assert settings.app.version == "0.5.0"
-    config = settings.architecture_intelligence
+    config = get_settings().architecture_intelligence
     assert config.top_limit == 10
     assert (config.hubs.min_inbound, config.hubs.low_z, config.hubs.medium_z, config.hubs.high_z) == (3, 1, 2, 3)
     assert config.grade_thresholds == {"A": 90, "B": 80, "C": 70, "D": 60}

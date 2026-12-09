@@ -10,6 +10,10 @@
   and orphaned modules computed from the stored inventory.
 * Architecture Intelligence: the stored Architecture Health Score, module
   importance scores, dependency hubs, most referenced modules and orphans.
+* Hotspots: coupling hotspots, refactoring targets and the repository risk
+  score, plus the Markdown hotspot report.
+* Exports: Markdown, JSON and Mermaid exports of everything stored for the
+  repository.
 * MCP Servers: server registration and health checks.
 
 The selected repository is shared between tabs through
@@ -33,6 +37,7 @@ from projects.mcp_auditor.dependency_analyzer import ECOSYSTEM_LABELS, Dependenc
 from projects.mcp_auditor.intelligence_models import (
     DEPENDENCY_HUB, MOST_REFERENCED, ORPHANED_MODULE, REPOSITORY_HEALTH, SEVERITIES,
 )
+from projects.mcp_auditor.report_exporter import FORMATS
 from projects.mcp_auditor.repository_scanner import RepositoryNotFoundError, RepositoryPathError
 from projects.mcp_auditor.repository_service import RepositoryService, ScanResult
 
@@ -43,10 +48,9 @@ LAST_SCAN = "repository_scan_result"
 def render(store: SQLiteStore, settings: Settings) -> None:
     """Render the MCP Auditor page with its tabs."""
     st.title("🛡️ MCP Auditor")
-    tab_scanner, tab_dependencies, tab_architecture, tab_health, tab_intelligence, tab_servers = st.tabs(
-        ["Repository Scanner", "Dependencies", "Architecture", "Repository Health",
-         "Architecture Intelligence", "MCP Servers"]
-    )
+    (tab_scanner, tab_dependencies, tab_architecture, tab_health, tab_intelligence, tab_hotspots, tab_exports,
+     tab_servers) = st.tabs(["Repository Scanner", "Dependencies", "Architecture", "Repository Health",
+                             "Architecture Intelligence", "Hotspots", "Exports", "MCP Servers"])
     with tab_scanner:
         render_repository_scanner(store, settings)
     with tab_dependencies:
@@ -57,6 +61,10 @@ def render(store: SQLiteStore, settings: Settings) -> None:
         render_repository_health(store, settings)
     with tab_intelligence:
         render_architecture_intelligence(store, settings)
+    with tab_hotspots:
+        render_hotspots(store, settings)
+    with tab_exports:
+        render_exports(store, settings)
     with tab_servers:
         render_mcp_servers(store, settings)
 
@@ -122,6 +130,7 @@ def render_repository_scanner(store: SQLiteStore, settings: Settings) -> None:
     if result is not None and result.repository_id == repository_id:
         # A result kept in the browser session from before an upgrade may lack newer fields.
         health_score = getattr(result, "health_score", None)
+        risk_score = getattr(result, "repository_risk_score", None)
         st.success(
             f"Scan complete: {result.dependency_count:,} dependencies extracted from "
             f"{result.manifests_parsed} manifest file(s); {result.module_count:,} modules, "
@@ -129,7 +138,9 @@ def render_repository_scanner(store: SQLiteStore, settings: Settings) -> None:
             "inventoried"
             + (f"; Architecture Health Score {health_score:g}/100 (grade {getattr(result, 'health_grade', '')})"
                if health_score is not None else "")
-            + ". See the Dependencies, Architecture and Architecture Intelligence tabs."
+            + (f"; Repository Risk Score {risk_score:g}/100 ({getattr(result, 'repository_risk_level', '')})"
+               if risk_score is not None else "")
+            + ". See the Dependencies, Architecture, Architecture Intelligence and Hotspots tabs."
         )
         if result.failed_manifests:
             st.warning(
@@ -557,6 +568,208 @@ def render_architecture_intelligence(store: SQLiteStore, settings: Settings) -> 
         ),
         hide_index=True,
     )
+
+
+# --------------------------------------------------------------------------- hotspots
+
+RISK_COLORS = {"LOW": "#2e7d32", "MEDIUM": "#f9a825", "HIGH": "#ef6c00", "CRITICAL": "#c62828"}
+
+
+def _hotspot_table(hotspots, columns=("Module", "Layer", "Hotspot", "Risk", "Ca", "Ce", "Instability")):
+    values = {
+        "Module": lambda h: h.module_name, "Layer": lambda h: h.layer_name, "Hotspot": lambda h: h.hotspot_score,
+        "Risk": lambda h: h.risk_level, "Ca": lambda h: h.afferent_coupling, "Ce": lambda h: h.efferent_coupling,
+        "Instability": lambda h: round(h.instability, 2), "Importance": lambda h: h.importance_score,
+    }
+    return pd.DataFrame([[values[c](h) for c in columns] for h in hotspots], columns=list(columns))
+
+
+def render_hotspots(store: SQLiteStore, settings: Settings) -> None:
+    """Show the stored hotspot analysis: risk score, refactoring targets, coupling and stability."""
+    repository_id = st.session_state.get(ACTIVE_REPOSITORY)
+    if repository_id is None:
+        st.info("Scan or select a repository in the Repository Scanner tab to see its hotspots.")
+        return
+    service = RepositoryService(store)
+    try:
+        module_count = len(service.get_architecture_modules(repository_id))
+        analysis = service.get_hotspot_analysis(repository_id)
+    except sqlite3.Error:
+        st.error("Could not load the hotspot analysis. See the application logs.")
+        return
+    if module_count == 0:
+        st.info("No architecture inventory for this repository yet. Use Rescan in the Repository Scanner tab.")
+        return
+
+    run = st.button(
+        "Re-run hotspot analysis" if analysis else "Run hotspot analysis",
+        help="Rank coupling hotspots of the stored inventory (no rescan, no model call)",
+    )
+    if run:
+        try:
+            analysis = service.run_hotspot_analysis(repository_id)
+        except sqlite3.Error:
+            st.error("Could not save the hotspot analysis. See the application logs.")
+            return
+    if analysis is None:
+        st.info("No hotspot analysis stored for this repository yet. Use Run hotspot analysis.")
+        return
+
+    risk = analysis.repository_risk
+    score, level, top, analysed = st.columns(4)
+    score.metric("Repository Risk Score", f"{risk.overall_risk_score:g}/100",
+                 help="Mean hotspot score of the top refactoring targets")
+    level.metric("Risk Level", risk.risk_level)
+    top.metric("Top Hotspot", risk.top_hotspot or "none")
+    analysed.metric("Modules Analysed", f"{len(analysis.hotspots):,}")
+    (st.warning if risk.risk_level in ("HIGH", "CRITICAL") else st.info)(
+        "**Start here:** "
+        + ", ".join(f"{i}. {h.module_name}" for i, h in enumerate(analysis.refactoring_targets[:3], 1))
+        if analysis.refactoring_targets else "No module has any coupling, so there is nothing to rank."
+    )
+    st.caption(
+        "Hotspot score = importance × 0.40 + instability × 30 × Ca/(Ca+1) + Ce × 0.20 + Ca × 0.10, scaled so the "
+        "repository's top module is 100. Ca: modules depending on it. Ce: modules it depends on. "
+        "Instability = Ce / (Ca + Ce)."
+    )
+
+    targets = analysis.refactoring_targets
+    st.subheader("Top refactoring targets")
+    if targets:
+        frame = _hotspot_table(targets, ("Module", "Layer", "Hotspot", "Risk", "Ca", "Ce", "Instability", "Importance"))
+        frame.insert(0, "Rank", range(1, len(frame) + 1))
+        st.plotly_chart(px.bar(
+            frame, x="Hotspot", y="Module", color="Risk", orientation="h",
+            color_discrete_map=RISK_COLORS, title="Hotspot score", range_x=[0, 100],
+            # Colour groups would otherwise reorder the axis; list bottom-up so rank 1 is on top.
+            category_orders={"Module": frame["Module"].tolist()[::-1],
+                             "Risk": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]},
+        ))
+        st.dataframe(frame, hide_index=True)
+    else:
+        st.caption("No module has a hotspot score above 0.")
+
+    distribution, coupling = st.columns(2)
+    distribution.plotly_chart(px.bar(
+        x=list(analysis.risk_distribution), y=list(analysis.risk_distribution.values()),
+        color=list(analysis.risk_distribution), color_discrete_map=RISK_COLORS,
+        labels={"x": "Risk level", "y": "Modules", "color": "Risk"}, title="Risk distribution",
+    ))
+    if targets:
+        coupling.plotly_chart(px.bar(
+            _hotspot_table(targets).iloc[::-1], y="Module", x=["Ca", "Ce"], orientation="h", barmode="group",
+            labels={"value": "Modules", "variable": "Coupling"},
+            title="Coupling of the refactoring targets (Ca in, Ce out)",
+        ))
+    if analysis.hotspots:
+        st.plotly_chart(px.histogram(
+            _hotspot_table(analysis.hotspots), x="Instability", nbins=10, range_x=[0, 1],
+            labels={"Instability": "Instability (0 stable, 1 unstable)"}, title="Instability of analysed modules",
+        ))
+
+    st.subheader("Top dependency hubs")
+    if analysis.dependency_hubs:
+        st.dataframe(pd.DataFrame(
+            [(h.module_name, h.layer_name, h.inbound_relationships, h.z_score, h.risk_level)
+             for h in analysis.dependency_hubs],
+            columns=["Module", "Layer", "Inbound", "z-score", "Hub Risk"]), hide_index=True)
+    else:
+        st.caption("No module has an unusually high number of inbound relationships.")
+
+    st.subheader("Highest risk modules")
+    if analysis.highest_risk:
+        st.dataframe(_hotspot_table(analysis.highest_risk), hide_index=True)
+    else:
+        st.caption("No module is at HIGH or CRITICAL risk.")
+
+    stable, unstable = st.columns(2)
+    with stable:
+        st.subheader("Most stable modules")
+        if analysis.most_stable:
+            st.dataframe(_hotspot_table(analysis.most_stable, ("Module", "Instability", "Ca", "Ce")), hide_index=True)
+        else:
+            st.caption("No module has dependents.")
+    with unstable:
+        st.subheader("Most unstable modules")
+        if analysis.most_unstable:
+            st.dataframe(_hotspot_table(analysis.most_unstable, ("Module", "Instability", "Ca", "Ce")),
+                         hide_index=True)
+        else:
+            st.caption("No module has dependencies.")
+
+    st.subheader("Report")
+    if st.button("Generate hotspot report", help="Write outputs/reports/hotspot_report.md"):
+        try:
+            path = service.write_hotspot_report(repository_id, settings.resolve(settings.paths.outputs) / "reports")
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            st.error(f"Could not write the report. {exc}")
+        else:
+            st.success(f"Report written to {path}")
+            st.download_button(
+                "Download hotspot_report.md",
+                data=path.read_text(encoding="utf-8"),
+                file_name=path.name,
+                mime="text/markdown",
+            )
+
+
+# --------------------------------------------------------------------------- exports
+
+LAST_EXPORT = "repository_export_result"
+FORMAT_LABELS = {"markdown": "Markdown (audit.md)", "json": "JSON (audit.json)",
+                 "mermaid": "Mermaid (layers.mmd, hotspots.mmd)"}
+MIME_TYPES = {".md": "text/markdown", ".json": "application/json", ".mmd": "text/plain"}
+
+
+def render_exports(store: SQLiteStore, settings: Settings) -> None:
+    """Export the selected repository's stored findings as Markdown, JSON and Mermaid files."""
+    repository_id = st.session_state.get(ACTIVE_REPOSITORY)
+    if repository_id is None:
+        st.info("Scan or select a repository in the Repository Scanner tab to export it.")
+        return
+    service = RepositoryService(store)
+    try:
+        module_count = len(service.get_architecture_modules(repository_id))
+        has_intelligence = bool(service.get_architecture_insights(repository_id))
+        has_hotspots = service.get_hotspot_analysis(repository_id) is not None
+    except sqlite3.Error:
+        st.error("Could not load the stored analysis. See the application logs.")
+        return
+    if module_count == 0:
+        st.info("No architecture inventory for this repository yet. Use Rescan in the Repository Scanner tab.")
+        return
+
+    st.write("Exports contain everything stored for this repository. Nothing is re-scanned or re-analysed.")
+    missing = [name for name, present in (("Architecture Intelligence", has_intelligence),
+                                          ("Hotspots", has_hotspots)) if not present]
+    if missing:
+        st.warning("Not generated yet, so exported as empty: " + ", ".join(missing)
+                   + ". Generate them in their tabs, or Rescan, for a complete export.")
+    formats = st.multiselect("Formats", list(FORMATS), default=list(FORMATS),
+                             format_func=FORMAT_LABELS.get, key="export_formats")
+    if st.button("Export", type="primary", disabled=not formats,
+                 help="Write the files to outputs/exports/<id>-<repository>/"):
+        try:
+            st.session_state[LAST_EXPORT] = service.export_repository(
+                repository_id, formats, settings.resolve(settings.paths.outputs) / settings.exports.subdirectory)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            st.error(f"Could not write the export. {exc}")
+            return
+
+    result = st.session_state.get(LAST_EXPORT)
+    if result is None or result.repository_id != repository_id:
+        return
+    st.success(f"Exported to {result.directory}")
+    for fmt, paths in result.files.items():
+        for path in paths:
+            if not path.exists():
+                continue
+            text = path.read_text(encoding="utf-8")
+            st.download_button(f"Download {path.name}", data=text, file_name=path.name,
+                               mime=MIME_TYPES.get(path.suffix, "text/plain"), key=f"download_{path.name}")
+            if fmt == "mermaid":
+                with st.expander(f"Preview {path.name}"):
+                    st.code(text, language="mermaid")
 
 
 # --------------------------------------------------------------------------- MCP servers

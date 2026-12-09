@@ -3,7 +3,7 @@
 
 app:
   name: AI Portfolio Command Center
-  version: 0.5.0
+  version: 0.7.0
   environment: development
 
 llm:
@@ -90,6 +90,25 @@ architecture_intelligence:
     per_layer_violation: 3
     layer_violation_cap: 20
   grade_thresholds: {A: 90, B: 80, C: 70, D: 60}
+
+# MCP Auditor Hotspot Analyzer (deterministic; no model calls).
+hotspots:
+  top_limit: 10                      # refactoring targets, and the top-N averaged into the repository risk score
+  weights:                           # raw = importance*0.40 + instability*30*damping + Ce*0.20 + Ca*0.10
+    importance: 0.40
+    instability: 30
+    efferent: 0.20
+    afferent: 0.10
+  weight_instability_by_dependents: true   # damping = Ca/(Ca+1); false = the literal brief formula
+  include_external_efferent: false   # count external packages (depends_on) in Ce
+  exclude_layers: [Tests]
+  code_only: true
+  risk_thresholds: {LOW: 25, MEDIUM: 50, HIGH: 75}   # above HIGH is CRITICAL
+
+# MCP Auditor Report Exporter: Markdown, JSON and Mermaid exports of stored findings.
+exports:
+  subdirectory: exports        # outputs/exports/<id>-<repository-slug>/
+  hotspot_graph_limit: 10      # refactoring targets drawn in hotspots.mmd
 
 features:
   research_factory: true

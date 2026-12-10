@@ -54,4 +54,4 @@ def test_decision_and_prompt_package() -> None:
 
 
 def test_version() -> None:
-    assert __version__ == "0.1.0"
+    assert __version__.startswith("0.1.")  # the exact pin lives in the newest release's tests

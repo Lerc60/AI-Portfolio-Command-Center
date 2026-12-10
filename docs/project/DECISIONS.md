@@ -20,3 +20,4 @@ _Managed by the AI Orchestrator. One row per human decision; rows are never chan
 | D-0014 | T-0004 | ARCHIVE | Andrew | 2026-12-08 20:51 | Archived |
 | D-0015 | T-0003 | COMPLETE | Andrew | 2026-12-08 20:51 | Completed |
 | D-0016 | T-0003 | ARCHIVE | Andrew | 2026-12-08 20:51 | Archived |
+| D-0017 | T-0005 | APPROVE | Andrew | 2026-12-09 00:38 | Approved for Claude: chat @claude; override: Copilot → Claude; trigger: 'test' |

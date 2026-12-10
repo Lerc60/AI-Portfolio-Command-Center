@@ -182,6 +182,24 @@ def test_ids_continue_after_hand_deleted_rows(gov: Governance) -> None:
     assert _submit(gov).task_id == "T-0003"              # highest remaining id + 1
 
 
+def test_ledgers_are_lf_even_where_text_writes_translate_newlines(tmp_path: Path, monkeypatch) -> None:
+    """Regression: on Windows, Path.write_text without newline= writes "\\r\\n"; the ledgers must stay LF."""
+    original = Path.write_text
+
+    def windows_write_text(self, data, encoding=None, errors=None, newline=None):
+        return original(self, data, encoding=encoding, errors=errors, newline="\r\n" if newline is None else newline)
+
+    monkeypatch.setattr(Path, "write_text", windows_write_text)
+    governance = Governance(tmp_path / "project", clock=Clock())
+    governance.ensure_files()
+    task = _submit(governance, "Implement a trend chart")
+    governance.approve(task.task_id, "andre", note="line 1\r\nline 2 | x")
+    governance.activate(task.task_id, "andre")
+    for name in (QUEUE_FILE, "ACTIVE_TASKS.md", "DECISIONS.md"):
+        assert b"\r" not in (governance.docs_dir / name).read_bytes(), name
+    assert governance.list_decisions()[0].outcome == "Approved for Claude: line 1\nline 2 | x"
+
+
 def test_active_columns_match_the_brief() -> None:
     assert ACTIVE_COLUMNS == ["Task ID", "Assigned Agent", "Status", "Started Date"]
 

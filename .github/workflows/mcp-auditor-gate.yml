@@ -1,4 +1,5 @@
-# Blocks pull requests to main whose architecture breaches the MCP Auditor quality gate.
+# Blocks pull requests to main whose architecture breaches the MCP Auditor quality gate, or that make it worse
+# than the committed drift baseline (v0.9.0).
 name: MCP Auditor quality gate
 
 on:
@@ -22,16 +23,48 @@ jobs:
         with:
           python-version: "3.11"
 
+      # The baseline comes from the branch being merged into, never from the pull request itself, so a pull
+      # request cannot loosen its own gate by editing .mcp-auditor-baseline.json. Updating the baseline is a
+      # separate, reviewed change to main. Manual runs use the checked-out branch's own baseline.
+      - name: Fetch the drift baseline
+        id: baseline
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BASELINE_FILE: .mcp-auditor-baseline.json
+        run: |
+          path="$RUNNER_TEMP/mcp-auditor-baseline.json"
+          if [ -n "$BASE_REF" ]; then
+            if git fetch --quiet --no-tags --depth=1 origin "$BASE_REF" \
+                && git show "FETCH_HEAD:$BASELINE_FILE" > "$path" 2> /dev/null; then
+              echo "path=$path" >> "$GITHUB_OUTPUT"
+            else
+              echo "::notice::$BASE_REF has no $BASELINE_FILE yet; the drift gates are off for this run."
+              echo "path=" >> "$GITHUB_OUTPUT"
+            fi
+          elif [ -f "$BASELINE_FILE" ]; then
+            echo "path=$BASELINE_FILE" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No $BASELINE_FILE in this branch; the drift gates are off for this run."
+            echo "path=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Run MCP Auditor quality gate
         id: gate
         uses: ./.github/actions/mcp-auditor-gate
         with:
           target-path: "."
-          # This repository scores about 80.6 (Repository Risk is the mean of the top-10 hotspot scores);
+          # Absolute backstops. Repository Risk is about 80.6 (the mean of the top-10 hotspot scores);
           # 85.0 keeps the gate green today and blocks a clear rise. The action's default is 75.0.
           max-repo-risk: "85.0"
           max-hotspot-score: "40.0"
           fail-on-cycles: "true"
+          # Drift gates against the base branch's baseline (off when it has none). New cycles and hotspot
+          # growth of existing modules block; the risk delta is advisory (a warning in the summary).
+          baseline: ${{ steps.baseline.outputs.path }}
+          fail-on-new-cycles: "true"
+          max-hotspot-delta: "5.0"
+          max-risk-delta: "1.0"
 
       - name: Upload audit report
         if: always()

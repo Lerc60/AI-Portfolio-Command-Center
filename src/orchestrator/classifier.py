@@ -7,6 +7,9 @@
   well the agent's role fits.
 * :func:`suggest_context_files`: project files worth giving the agent.
 
+* :func:`route_message` (v0.1.1): an explicit ``@mention`` routes straight to that agent
+  (confidence 1.0, "Explicit @mention"); otherwise the keyword rules decide.
+
 No model is called. The ``hook`` parameter is a placeholder for a future
 LM Studio / Ollama classifier: in v0.1 it is only consulted when the keyword
 rules find nothing, and nothing in the app passes one.
@@ -219,3 +222,114 @@ def recommend_agent(
         suggested_context_files=suggest_context_files(task_type, request, project_root, context_limit),
         alternative_agents=list(dict.fromkeys(alternatives)),
     )
+
+
+# =========================================================================== @mentions (v0.1.1)
+
+# Room handles and the agents they address. Aliases let people type the full agent name.
+MENTIONS: dict[str, str] = {"@claude": "Claude", "@gem": "Gemini", "@chat": "ChatGPT", "@lot": "Copilot",
+                            "@all": "All"}
+ALIASES: dict[str, str] = {"@gemini": "@gem", "@chatgpt": "@chat", "@copilot": "@lot"}
+ALL = "@all"
+EXPLICIT_MENTION = "Explicit @mention"
+
+_MENTION = re.compile(
+    r"(?<![\w.@/-])@(" + "|".join(sorted((h[1:] for h in (*MENTIONS, *ALIASES)), key=len, reverse=True))
+    + r")(?![\w-])", re.I)
+_FENCED = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1[^\n]*$", re.M | re.S)
+_UNCLOSED_FENCE = re.compile(r"^[ \t]*(```|~~~).*\Z", re.M | re.S)
+_INLINE_CODE = re.compile(r"`[^`\n]*`")
+_TRAILING = re.compile(r"@([a-z]+)[\s.!?:;,)\]]*\Z", re.I)
+
+
+def _prose(text: str) -> str:
+    """The text without fenced code blocks (closed or left open) and inline code: mentions there are quotes."""
+    return _INLINE_CODE.sub(" ", _UNCLOSED_FENCE.sub(" ", _FENCED.sub(" ", text)))
+
+
+def _canonical(handle: str) -> str:
+    handle = "@" + handle.casefold().lstrip("@")
+    return ALIASES.get(handle, handle)
+
+
+def find_mentions(text: str) -> list[str]:
+    """Room handles mentioned outside code, in order of first appearance (aliases normalised: @gemini -> @gem).
+
+    Email addresses (``andrew@claude.ai``) and paths are not mentions.
+    """
+    return list(dict.fromkeys(_canonical(m.group(1)) for m in _MENTION.finditer(_prose(text))))
+
+
+def trailing_mention(text: str) -> str:
+    """The handle a message *ends* with (a handoff such as "... over to you @lot."), else ``""``.
+
+    A mention elsewhere ("Thanks @gem for the research.") is a reference, not a handoff.
+    """
+    prose = _prose(text).rstrip()
+    match = _TRAILING.search(prose)
+    if not match or not _MENTION.search(prose[match.start():]):
+        return ""
+    return _canonical(match.group(1))
+
+
+def strip_mentions(text: str) -> str:
+    """The text with room handles removed (what the keyword classifier sees)."""
+    return re.sub(r"[ \t]{2,}", " ", _MENTION.sub(" ", text)).strip()
+
+
+class MessageRoute(BaseModel):
+    """How one room message is routed (v0.1.1).
+
+    ``routed`` is the result: the mentioned agent at confidence 1.0, or the keyword recommendation.
+    ``keyword`` is always what the keyword classifier alone would have chosen, so a human @mention that
+    disagrees with it can be recorded as an override.
+    """
+
+    handle: str = ""                 # the routing @mention, "" when none
+    routed: RoutingRecommendation
+    keyword: RoutingRecommendation
+
+    @property
+    def is_mention(self) -> bool:
+        return bool(self.handle)
+
+    @property
+    def is_override(self) -> bool:
+        return self.is_mention and self.handle != ALL and self.routed.recommended_agent != self.keyword.recommended_agent
+
+
+def route_message(
+    text: str,
+    registry: AgentRegistry,
+    project_root: str | Path = ".",
+    default_agent: str = "Claude",
+    context_limit: int = 8,
+    choose: str = "",
+    how: str = "",
+) -> MessageRoute:
+    """Route a room message: the first @mention wins; without one, the v0.1 keyword classifier decides.
+
+    ``choose`` is a handle the human picked by other means (Forward on a handoff, the Dispatch button);
+    ``how`` names that means in the reason. It routes like an explicit mention.
+    """
+    text = text.strip()
+    if not text:
+        raise ValueError("Enter a message.")
+    keyword = recommend_agent(strip_mentions(text) or text, registry, project_root, default_agent,
+                              context_limit=context_limit)
+    mentions = [_canonical(choose)] if choose else find_mentions(text)
+    if not mentions:
+        return MessageRoute(routed=keyword, keyword=keyword)
+    handle = mentions[0]
+    if handle not in MENTIONS:
+        raise ValueError(f"Unknown room handle {handle!r}; expected one of {', '.join(MENTIONS)}.")
+    agent = MENTIONS[handle]
+    others = f"; also mentioned {', '.join(mentions[1:])}" if len(mentions) > 1 else ""
+    label = f"Human choice via {how}" if choose and how else EXPLICIT_MENTION
+    routed = keyword.model_copy(update={
+        "request": text, "recommended_agent": agent, "confidence": 1.0,
+        "reason": f"{label} ({handle} → {agent}{others}). Keyword classifier: "
+                  f"{keyword.recommended_agent} at {keyword.confidence:.2f} ({keyword.task_type.value}).",
+        "alternative_agents": [],
+    })
+    return MessageRoute(handle=handle, routed=routed, keyword=keyword)

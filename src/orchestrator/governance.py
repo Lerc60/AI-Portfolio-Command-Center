@@ -147,7 +147,7 @@ class Governance:
         self.docs_dir.mkdir(parents=True, exist_ok=True)
         path = self._path(name)
         temporary = path.with_suffix(".md.tmp")
-        temporary.write_text(render_table(preamble, columns, rows), encoding="utf-8")
+        temporary.write_text(render_table(preamble, columns, rows), encoding="utf-8", newline="\n")  # LF on every OS
         os.replace(temporary, path)  # never leave a half-written governance file
 
     # ------------------------------------------------------------------ queries

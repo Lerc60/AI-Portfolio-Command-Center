@@ -3,7 +3,7 @@
 
 app:
   name: AI Portfolio Command Center
-  version: 0.8.0
+  version: 0.9.0
   environment: development
 
 llm:
@@ -117,6 +117,10 @@ orchestrator:
   default_approver: ""            # pre-filled approver name
   context_file_limit: 8
   prompt_char_limit: 12000        # characters of each project doc embedded in a prompt
+  # v0.1.1 group chat (docs/project/GROUP_CHAT.md)
+  group_chat_file: GROUP_CHAT.md
+  room_context_messages: 6        # last N room messages at the top of every chat prompt packet
+  log_chat_dispatches: true       # each human dispatch = one queued task + one APPROVE decision
 
 features:
   research_factory: true

@@ -22,7 +22,7 @@ class AppConfig(BaseModel):
     """General application metadata."""
 
     name: str = "AI Portfolio Command Center"
-    version: str = "0.8.0"
+    version: str = "0.9.0"
     environment: str = "development"
 
 
@@ -207,6 +207,10 @@ class OrchestratorConfig(BaseModel):
     default_approver: str = ""            # pre-filled approver name on the Orchestrator page
     context_file_limit: int = 8           # suggested context files per request
     prompt_char_limit: int = 12_000       # characters of each embedded project doc
+    # v0.1.1 group chat
+    group_chat_file: str = "GROUP_CHAT.md"   # in docs_dir: the shared room feed
+    room_context_messages: int = Field(default=6, ge=1, le=20)  # recent messages injected into prompt packets
+    log_chat_dispatches: bool = True      # record each human dispatch in APPROVAL_QUEUE.md / DECISIONS.md
 
 
 class Settings(BaseModel):

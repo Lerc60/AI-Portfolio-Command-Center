@@ -189,7 +189,7 @@ def test_schema_error_when_neither_checkout_nor_package_has_it(monkeypatch, tmp_
 def test_pyproject_packages_the_headless_cli() -> None:
     project = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert project["project"]["name"] == "mcp-auditor"
-    assert project["project"]["version"] == get_settings().app.version == "0.8.0"
+    assert project["project"]["version"] == get_settings().app.version  # the pin lives in the newest sprint's tests
     assert project["project"]["scripts"] == {"mcp-auditor": "projects.mcp_auditor.cli:main"}
     dependencies = " ".join(project["project"]["dependencies"]).lower()
     assert "streamlit" not in dependencies and "plotly" not in dependencies

@@ -1,8 +1,9 @@
-# MCP Auditor quality gate (v0.8.0): composite GitHub Action.
+# MCP Auditor quality gate (v0.9.0): composite GitHub Action.
 #
 # Installs the headless `mcp-auditor` CLI and audits a repository. It writes a Markdown report to the job summary,
-# even when the gate fails, then exits with the CLI's exit code: 0 pass, 1 threshold or cycle breach,
-# 2 configuration or execution error.
+# even when the gate fails, then exits with the CLI's exit code: 0 pass, 1 threshold, cycle or drift breach,
+# 2 configuration or execution error. With `baseline`, it also compares with a snapshot written by
+# `mcp-auditor baseline` and applies the drift gates.
 #
 #   - uses: ./.github/actions/mcp-auditor-gate            # inside this repository
 #   - uses: <owner>/AI-Portfolio-Command-Center/.github/actions/mcp-auditor-gate@<ref>   # from another repository
@@ -27,6 +28,28 @@ inputs:
     default: "40.0"
   fail-on-cycles:
     description: Whether circular dependencies fail the gate ("true" or "false").
+    required: false
+    default: "true"
+  baseline:
+    description: >-
+      Drift baseline written by `mcp-auditor baseline` (e.g. .mcp-auditor-baseline.json). Empty disables the
+      drift gates. A path that does not exist or is invalid is an error (exit code 2).
+    required: false
+    default: ""
+  max-risk-delta:
+    description: >-
+      Advisory: a Repository Risk Score increase over the baseline above this value is reported as a warning in
+      the job summary and never fails the gate. Empty disables the check.
+    required: false
+    default: "1.0"
+  max-hotspot-delta:
+    description: >-
+      Maximum allowed raw hotspot increase of any module that exists in the baseline. New modules are checked by
+      max-hotspot-score instead. Empty disables the gate.
+    required: false
+    default: "5.0"
+  fail-on-new-cycles:
+    description: Whether circular dependencies absent from the baseline fail the gate ("true" or "false").
     required: false
     default: "true"
   python-version:
@@ -74,17 +97,33 @@ runs:
         MAX_REPO_RISK: ${{ inputs.max-repo-risk }}
         MAX_HOTSPOT_SCORE: ${{ inputs.max-hotspot-score }}
         FAIL_ON_CYCLES: ${{ inputs.fail-on-cycles }}
+        BASELINE: ${{ inputs.baseline }}
+        MAX_RISK_DELTA: ${{ inputs.max-risk-delta }}
+        MAX_HOTSPOT_DELTA: ${{ inputs.max-hotspot-delta }}
+        FAIL_ON_NEW_CYCLES: ${{ inputs.fail-on-new-cycles }}
       run: |
         report="$PWD/mcp-auditor-report.md"
+        invalid() {
+          echo "::error::$1 must be \"true\" or \"false\", got \"$2\""
+          echo "exit-code=2" >> "$GITHUB_OUTPUT"; echo "report-path=" >> "$GITHUB_OUTPUT"; exit 0
+        }
+        flag() {  # flag <input name> <value> <cli option>: appends the option for "true"
+          case "$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')" in
+            true) args+=("$3") ;;
+            false) ;;
+            *) invalid "$1" "$2" ;;
+          esac
+        }
         args=(audit "$TARGET_PATH" --format markdown --output "$report")
         if [ -n "$MAX_REPO_RISK" ]; then args+=(--max-repo-risk "$MAX_REPO_RISK"); fi
         if [ -n "$MAX_HOTSPOT_SCORE" ]; then args+=(--max-hotspot-score "$MAX_HOTSPOT_SCORE"); fi
-        case "$(printf '%s' "$FAIL_ON_CYCLES" | tr '[:upper:]' '[:lower:]')" in
-          true) args+=(--fail-on-cycles) ;;
-          false) ;;
-          *) echo "::error::fail-on-cycles must be \"true\" or \"false\", got \"$FAIL_ON_CYCLES\""
-             echo "exit-code=2" >> "$GITHUB_OUTPUT"; echo "report-path=" >> "$GITHUB_OUTPUT"; exit 0 ;;
-        esac
+        flag fail-on-cycles "$FAIL_ON_CYCLES" --fail-on-cycles
+        if [ -n "$BASELINE" ]; then
+          args+=(--baseline "$BASELINE")
+          if [ -n "$MAX_RISK_DELTA" ]; then args+=(--max-risk-delta "$MAX_RISK_DELTA"); fi
+          if [ -n "$MAX_HOTSPOT_DELTA" ]; then args+=(--max-hotspot-delta "$MAX_HOTSPOT_DELTA"); fi
+          flag fail-on-new-cycles "$FAIL_ON_NEW_CYCLES" --fail-on-new-cycles
+        fi
         set +e
         mcp-auditor "${args[@]}"
         code=$?
@@ -115,7 +154,7 @@ runs:
         code="${EXIT_CODE:-2}"
         case "$code" in
           0) echo "MCP Auditor quality gate passed." ;;
-          1) echo "::error::MCP Auditor quality gate failed: a threshold or the cycle check was breached." ;;
+          1) echo "::error::MCP Auditor quality gate failed: a threshold, cycle or drift check was breached." ;;
           *) echo "::error::MCP Auditor could not run (exit code $code)." ;;
         esac
         exit "$code"

@@ -99,6 +99,16 @@ class DecisionRecord(BaseModel):
     outcome: str
 
 
+class ChatMessage(BaseModel):
+    """One message of the shared room feed: one row of ``GROUP_CHAT.md`` (v0.1.1)."""
+
+    timestamp: str
+    sender: str                     # Andrew (the human), Claude, Gem, Chat or Lot
+    target: str = ""                # @claude, @gem, @chat, @lot, @all, or empty when nobody is addressed
+    task_id: str = ""               # the governance task the message belongs to, when there is one
+    message: str
+
+
 class PromptPackage(BaseModel):
     """A complete, ready-to-paste prompt for one agent and task."""
 

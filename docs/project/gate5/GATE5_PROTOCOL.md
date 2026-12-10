@@ -1,6 +1,6 @@
 # Gate 5 Protocol (D-0030)
 
-Status: DRAFT (experimental). Approved by Andrew "as a working draft for D-0030 execution", as reported by Lot on 2026-12-09 23:48 CT. Evaluated after Gate 5 before any permanent adoption.
+Status: DRAFT (experimental). Approved by Andrew "as a working draft for D-0030 execution", as reported by Lot on 2026-12-09 23:48 CT. Confirmed: decided by Andrew, relayed by Lot 2026-12-10. Evaluated after Gate 5 before any permanent adoption.
 
 This file describes the method only. It contains no fault details, and none may be added to it.
 
@@ -17,7 +17,7 @@ Test whether a cold reviewer, given only the project at a fixed commit, finds pl
 | Executor | Andrew | Builds the review copy, plants the faults, normalizes, packages and seals. |
 | Reviewer | Cold reviewer | Reviews only the review copy, with the launch prompt. Stays blind to this protocol, the seal and the answer key. |
 | Scorer | Lot | Compares findings with the answer key after the review ends. |
-| Score verifier | Named by Andrew | Checks the seal and the scoring independently. Must not be the executor. |
+| Score verifier | Chat | Checks the seal and the scoring independently. Must not be the executor. Decided by Andrew, relayed by Lot 2026-12-10. |
 | Reviewer experience | Chat | Checks the reviewer environment (LAUNCH_PACKAGE.md checklist) before launch, without seeing the review copy or the answer key. Owns the First Point of Confusion analysis (D-0030 step 6) after the reveal. Assigned by Lot, 2026-12-10 00:15 CT; exact scope to be confirmed. |
 | Non-blind preparation | Claude | Writes these three documents. Never sees the review copy or the answer key before results are published. |
 

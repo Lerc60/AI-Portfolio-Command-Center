@@ -1,6 +1,6 @@
 # Project Plan and State (D-0030)
 
-Last updated: 2026-12-10 00:25 CT by Claude. Repository HEAD at update: `82ac3f0` (origin/main matches). Revised for PERC-114 to PERC-120.
+Last updated: 2026-12-10 00:36 CT by Claude. Repository HEAD at update: `82369e3` (origin/main matches). Rev 3: Gate 5 protocol confirmation, score verifier, 5a and Phase 0 status.
 
 This file is the hand-maintained source of project state. A fresh session should be able to read it and know what is happening without chat history. It is public on GitHub: nothing confidential goes here, and no Gate 5 fault or answer-key detail ever does.
 
@@ -29,11 +29,11 @@ Some later room messages refer to the v0.1.3 sign-off as "Step 5". This file fol
 | 4a | C1: drift baseline refresh (Commit A) | Lot | IN PROGRESS | Verified and pushed. Waiting on Lot: no closure record found in the tracker | `e6f7910`; PERC-089 to PERC-095; baseline reproduced byte-identical by Claude; confirmed on GitHub by Claude |
 | 4b | C2: v0.1.3 sign-off run (Commit B) | Lot | IN PROGRESS | Verified and pushed. Waiting on Lot: no closure record found in the tracker (PERC-119) | `82ac3f0`; task T-0007, packet VP-T-0007-001, decisions D-0025 to D-0027; PERC-102 to PERC-108; verified and confirmed on GitHub by Claude. T-0006 (D-0018 to D-0021) is a superseded attempt: archived before its evidence could be attached, redone as T-0007, its ledger rows kept unchanged |
 | 5 | Blind Gate 5 review | Andrew | IN PROGRESS | Waiting on 5a | See 5a to 5e |
-| 5a | Gate 5 documents: protocol, launch package, seal template | Lot | IN PROGRESS | Waiting on Perc re-verification (after HOLD, PERC-114 to PERC-120), then Andrew's approval to commit | docs/project/gate5/ (revised 2026-12-10, not committed) |
+| 5a | Gate 5 documents: protocol, launch package, seal template | Lot | IN PROGRESS | Committed and pushed; post-push verification PASS. Waiting on Lot to record closure | `82369e3`; PERC-127; commit approved: decided by Andrew, relayed by Lot 2026-12-10; post-push verification PASS by Claude on GitHub (Claude, "Re: PERC-127 follow-up / post-push verification and Rev 3 plan", 2026-12-10 00:31 CT; accepted by Lot 00:32 CT) |
 | 5b | Fault rebuild: fault design and answer key, including scoring rules | Lot | PENDING | Waits for 5a | None yet |
-| 5c | Fault injection, packaging and sealing | Andrew | PENDING | Waits for 5b. Also open: score verifier not yet named; zip compatibility (PowerShell 7 or a test-open; the reviewer's tool must accept a zip) | None yet |
+| 5c | Fault injection, packaging and sealing | Andrew | PENDING | Waits for 5b. Also open: zip compatibility (PowerShell 7 or a test-open; the reviewer's tool must accept a zip) | None yet |
 | 5d | Blind review | Cold reviewer | PENDING | Waits for 5c (SEAL.md committed with status SEALED). Chat checks the reviewer environment before launch | None yet |
-| 5e | Reveal and scoring | Lot | PENDING | Waits for 5d. Needs the score verifier named in 5c | None yet |
+| 5e | Reveal and scoring | Lot | PENDING | Waits for 5d. Score verifier: Chat | None yet |
 | 6 | First Point of Confusion analysis | Chat | PENDING | Waits for 5e | None yet |
 | 7 | Remediation planning | TBD | PENDING | Waits for 6. Owner not assigned | None yet |
 | 8 | v0.1.4 scope | Andrew | PENDING | Waits for 7. New scope is reserved to Andrew (ANDREW-002) | None yet |
@@ -44,7 +44,7 @@ Some later room messages refer to the v0.1.3 sign-off as "Step 5". This file fol
 |------|-------|-------|--------|---------|----------|
 | Tag | Tag v0.1.3 at `82ac3f0` (optional) | Andrew | PENDING | Andrew's decision. Tags are reserved to Andrew (ANDREW-002) | None yet |
 | CLAUDE-011 | Restore LF in 4 working-copy files (no commit) | Andrew | PENDING | Andrew to approve, defer or reject | CLAUDE-010 diagnosis, verified under PERC-076 |
-| Phase 0 | This file (PLAN.md), docs-only exception to the freeze | Lot | IN PROGRESS | Waiting on Perc re-verification, then Andrew's approval to commit | Approved by Andrew 2026-12-10 00:00 CT (see Authority) |
+| Phase 0 | This file (PLAN.md), docs-only exception to the freeze | Lot | IN PROGRESS | Committed and pushed; post-push verification PASS. Waiting on Lot to record closure | Approved by Andrew 2026-12-10 00:00 CT (see Authority); `82369e3`; PERC-127; post-push verification PASS by Claude (2026-12-10 00:31 CT; accepted by Lot 00:32 CT) |
 | Phase 1 | Generated STATUS.md, publish_state.py, new ledger checks; routing model Owner, Executor, Verifier, Waiting_On | TBD | PENDING | After Gate 5 (Andrew, 2026-12-10 00:00 CT) | Design accepted by Lot 2026-12-10 |
 
 ## Freeze rule
@@ -53,7 +53,7 @@ Freeze rule (D-0030): from the v0.1.3 sign-off commit `82ac3f0` until Gate 5 res
 
 ## Authority
 
-Quoted from Andrew's own messages. Where a record exists only as a room message, its date and time are given.
+Quoted from Andrew's own messages, except where an entry says it is a Perc proposal approved by Andrew or a decision relayed by Lot. Where a record exists only as a room message, its date and time are given.
 
 **ANDREW-002, "Andrew out of the execution loop", 2026-12-09 21:42 CT (amends ANDREW-001):**
 - "Agents may now execute without asking me, inside scope I have already approved: Commits, pushes, and other repo or machine steps, once the step has passed independent verification. The agent who executes does not verify its own work."
@@ -64,13 +64,15 @@ Quoted from Andrew's own messages. Where a record exists only as a room message,
 
 **ANDREW-001, "Delegated decision authority", 2026-12-09:** "Lot is my delegate for decisions while I'm unavailable." Lot may decide "Sequencing and reprioritization within scope I've already approved", "Unblocking: who acts next, and whether a step proceeds or waits" and "Routine room items". "If it's unclear whether something falls inside this authority, it doesn't. Hold it for me."
 
-**PERC-044 (approved by Andrew 2026-12-09):** "delegation active only after Andrew posts "Away", ends when he posts "Back". Without an Away notice, Andrew is available and delegation is inactive."
+**PERC-044 (Perc proposal, approved by Andrew 2026-12-09; Perc's resolution text, not Andrew's words):** "delegation active only after Andrew posts "Away", ends when he posts "Back". Without an Away notice, Andrew is available and delegation is inactive."
 
-**PERC-045 (approved by Andrew 2026-12-09):** "Perc flag sets Status Deferred and Notes "Flagged by Perc: REASON". No action on a Deferred delegated decision until Andrew reviews."
+**PERC-045 (Perc proposal, approved by Andrew 2026-12-09; Perc's resolution text, not Andrew's words):** "Perc flag sets Status Deferred and Notes "Flagged by Perc: REASON". No action on a Deferred delegated decision until Andrew reviews."
 
 **Gate 5 decisions, Andrew, 2026-12-09 23:57 CT:** "4a: No web access during review." "4b: Lot designs the fault and answer key. Andrew executes the fault injection and sealing steps. Reviewers remain blind."
 
-**Gate 5 Protocol:** approved by Andrew "as a working draft for D-0030 execution", as reported by Lot on 2026-12-09 23:48 CT. No direct message from Andrew is on record for this approval.
+**Gate 5 Protocol:** approved by Andrew "as a working draft for D-0030 execution", as reported by Lot on 2026-12-09 23:48 CT. Confirmed: decided by Andrew, relayed by Lot 2026-12-10.
+
+**Gate 5 score verifier:** Chat. Decided by Andrew, relayed by Lot 2026-12-10.
 
 **Phase 0, Andrew, 2026-12-10 00:00 CT:** "Phase 0 approved." "Treat this as a docs-only exception during the freeze."
 
@@ -105,7 +107,6 @@ No answer key or fault detail goes into Git, GitHub, OneDrive, Drive, the tracke
 
 - Step numbering: some room messages call the v0.1.3 sign-off "Step 5". This file uses Andrew's numbered list, where it is step 4. Lot to confirm.
 - Chat's Gate 5 duties are recorded as assigned by Lot on 2026-12-10 00:15 CT (environment check before 5d, owner of step 6). Lot or Andrew to confirm the exact scope.
-- Score verifier for 5c and 5e: not yet named by Andrew.
 
 ## How to update
 

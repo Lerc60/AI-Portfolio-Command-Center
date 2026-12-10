@@ -1,0 +1,224 @@
+{
+  "advisory_warnings": [],
+  "attached_at": "2026-12-10T05:06:04Z",
+  "blockers": [],
+  "gate_verdict": "PASSED",
+  "packet_id": "VP-T-0007-001",
+  "provenance": {
+    "audited_sha": "e6f79104d1a1a731912984406b97c161e8d33951",
+    "baseline_ref": ".mcp-auditor-baseline.json",
+    "dirty_tree_at_audit": false,
+    "scan_context": "branch_head"
+  },
+  "raw_report": {
+    "cycles": [],
+    "drift": {
+      "added_edges": [],
+      "baseline_path": ".mcp-auditor-baseline.json",
+      "hotspot_changes": [],
+      "legacy_cycles": 0,
+      "max_hotspot_delta": 0.0,
+      "max_hotspot_delta_module": "",
+      "new_cycles": [],
+      "new_modules": [],
+      "removed_edges": [],
+      "removed_modules": [],
+      "resolved_cycles": [],
+      "risk": {
+        "baseline": 84.4,
+        "current": 84.4,
+        "delta": 0.0,
+        "entered_top": [],
+        "left_top": [],
+        "top_hotspot": [
+          "projects.mcp_auditor.repository_service",
+          "projects.mcp_auditor.repository_service"
+        ]
+      }
+    },
+    "exit_code": 0,
+    "gates": [
+      {
+        "actual": 84.4,
+        "advisory": false,
+        "detail": "84.4 (CRITICAL); top hotspot projects.mcp_auditor.repository_service",
+        "enabled": true,
+        "name": "Repository risk score",
+        "passed": true,
+        "threshold": 85.0
+      },
+      {
+        "actual": 27.6,
+        "advisory": false,
+        "detail": "27.6 (projects.mcp_auditor.repository_service)",
+        "enabled": true,
+        "name": "Max raw hotspot score",
+        "passed": true,
+        "threshold": 40.0
+      },
+      {
+        "actual": 0.0,
+        "advisory": false,
+        "detail": "0 cycle(s)",
+        "enabled": true,
+        "name": "Circular dependencies",
+        "passed": true,
+        "threshold": 0
+      },
+      {
+        "actual": 0.0,
+        "advisory": false,
+        "detail": "0 new, 0 legacy",
+        "enabled": true,
+        "name": "New circular dependencies",
+        "passed": true,
+        "threshold": 0
+      },
+      {
+        "actual": 0.0,
+        "advisory": false,
+        "detail": "no existing module grew",
+        "enabled": true,
+        "name": "Max hotspot delta (existing modules)",
+        "passed": true,
+        "threshold": 5.0
+      },
+      {
+        "actual": 0.0,
+        "advisory": true,
+        "detail": "84.4 → 84.4 (0)",
+        "enabled": true,
+        "name": "Risk delta vs baseline (advisory)",
+        "passed": true,
+        "threshold": 1.0
+      }
+    ],
+    "refactoring_targets": [
+      {
+        "afferent": 8,
+        "efferent": 12,
+        "hotspot_score": 100.0,
+        "instability": 0.6,
+        "module": "projects.mcp_auditor.repository_service",
+        "rank": 1,
+        "raw_score": 27.6,
+        "risk_level": "CRITICAL"
+      },
+      {
+        "afferent": 3,
+        "efferent": 11,
+        "hotspot_score": 96.3,
+        "instability": 0.79,
+        "module": "streamlit_pages.orchestrator",
+        "rank": 2,
+        "raw_score": 26.6,
+        "risk_level": "CRITICAL"
+      },
+      {
+        "afferent": 3,
+        "efferent": 10,
+        "hotspot_score": 91.3,
+        "instability": 0.77,
+        "module": "projects.mcp_auditor.report_exporter",
+        "rank": 3,
+        "raw_score": 25.2,
+        "risk_level": "CRITICAL"
+      },
+      {
+        "afferent": 3,
+        "efferent": 10,
+        "hotspot_score": 89.9,
+        "instability": 0.77,
+        "module": "agents.orchestrator",
+        "rank": 4,
+        "raw_score": 24.8,
+        "risk_level": "CRITICAL"
+      },
+      {
+        "afferent": 5,
+        "efferent": 9,
+        "hotspot_score": 86.9,
+        "instability": 0.64,
+        "module": "projects.mcp_auditor.hotspot_analyzer",
+        "rank": 5,
+        "raw_score": 24.0,
+        "risk_level": "CRITICAL"
+      },
+      {
+        "afferent": 4,
+        "efferent": 7,
+        "hotspot_score": 83.6,
+        "instability": 0.64,
+        "module": "streamlit_pages.mcp_auditor",
+        "rank": 6,
+        "raw_score": 23.1,
+        "risk_level": "CRITICAL"
+      },
+      {
+        "afferent": 4,
+        "efferent": 7,
+        "hotspot_score": 79.2,
+        "instability": 0.64,
+        "module": "projects.mcp_auditor.cli",
+        "rank": 7,
+        "raw_score": 21.9,
+        "risk_level": "CRITICAL"
+      },
+      {
+        "afferent": 39,
+        "efferent": 0,
+        "hotspot_score": 75.0,
+        "instability": 0.0,
+        "module": "core_kit.settings",
+        "rank": 8,
+        "raw_score": 20.7,
+        "risk_level": "HIGH"
+      },
+      {
+        "afferent": 4,
+        "efferent": 6,
+        "hotspot_score": 72.5,
+        "instability": 0.6,
+        "module": "projects.mcp_auditor.architecture_intelligence",
+        "rank": 9,
+        "raw_score": 20.0,
+        "risk_level": "HIGH"
+      },
+      {
+        "afferent": 8,
+        "efferent": 6,
+        "hotspot_score": 68.9,
+        "instability": 0.43,
+        "module": "projects.mcp_auditor.architecture_inventory",
+        "rank": 10,
+        "raw_score": 19.0,
+        "risk_level": "HIGH"
+      }
+    ],
+    "repository": {
+      "name": "AI-Portfolio-Command-Center",
+      "path": "c:\\projects\\ai-portfolio-command-center"
+    },
+    "status": "pass",
+    "summary": {
+      "architecture_health_grade": "B",
+      "architecture_health_score": 80.0,
+      "circular_dependencies": 0,
+      "dependencies": 18,
+      "layer_violations": 0,
+      "max_raw_hotspot_module": "projects.mcp_auditor.repository_service",
+      "max_raw_hotspot_score": 27.6,
+      "modules": 167,
+      "relationships": 363,
+      "repository_risk_level": "CRITICAL",
+      "repository_risk_score": 84.4,
+      "top_hotspot": "projects.mcp_auditor.repository_service"
+    },
+    "tool": "mcp-auditor",
+    "version": "0.9.0",
+    "warnings": []
+  },
+  "required_checks_present": true,
+  "reviewer_notes": "Attached by Perc (executor). Audit ran at e6f7910 on a clean tree before C2 ledger edits. Verifier: Claude.",
+  "task_id": "T-0007"
+}

@@ -21,3 +21,13 @@ _Managed by the AI Orchestrator. One row per human decision; rows are never chan
 | D-0015 | T-0003 | COMPLETE | Andrew | 2026-12-08 20:51 | Completed |
 | D-0016 | T-0003 | ARCHIVE | Andrew | 2026-12-08 20:51 | Archived |
 | D-0017 | T-0005 | APPROVE | Andrew | 2026-12-09 00:38 | Approved for Claude: chat @claude; override: Copilot → Claude; trigger: 'test' |
+| D-0018 | T-0006 | APPROVE | Andrew | 2026-12-09 22:56 | Approved for ChatGPT |
+| D-0019 | T-0006 | ACTIVATE | Andrew | 2026-12-09 22:56 | Moved to ACTIVE with ChatGPT |
+| D-0020 | T-0006 | COMPLETE | Andrew | 2026-12-09 22:56 | Completed |
+| D-0021 | T-0006 | ARCHIVE | Andrew | 2026-12-09 22:56 | Archived |
+| D-0022 | T-0005 | ACTIVATE | Andrew | 2026-12-09 22:57 | Moved to ACTIVE with Claude |
+| D-0023 | T-0005 | COMPLETE | Andrew | 2026-12-09 22:57 | Completed |
+| D-0024 | T-0005 | ARCHIVE | Andrew | 2026-12-09 22:57 | Archived |
+| D-0025 | T-0007 | APPROVE | Andrew | 2026-12-09 23:05 | Approved for ChatGPT |
+| D-0026 | T-0007 | ACTIVATE | Andrew | 2026-12-09 23:05 | Moved to ACTIVE with ChatGPT |
+| D-0027 | T-0007 | COMPLETE | Andrew | 2026-12-09 23:06 | Completed: Verification evidence VP-T-0007-001 |
